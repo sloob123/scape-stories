@@ -1,0 +1,42 @@
+// Based on RuneLite's official example-plugin build structure.
+plugins { id 'java' }
+repositories {
+    mavenLocal()
+    maven { url = 'https://repo.runelite.net'; content { includeGroupByRegex('net\\.runelite.*') } }
+    mavenCentral()
+}
+def runeLiteVersion = '1.13.10'
+def pluginMainClass = 'com.scapestories.ScapeStoriesLauncher'
+dependencies {
+    compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
+    testImplementation group: 'net.runelite', name: 'client', version: runeLiteVersion
+    testImplementation group: 'net.runelite', name: 'jshell', version: runeLiteVersion
+    testImplementation 'junit:junit:4.13.2'
+}
+group = 'com.scapestories'
+version = '0.4.0'
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(11)
+}
+tasks.register('run', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = pluginMainClass
+    jvmArgs '-ea'
+    args '--developer-mode', '--debug'
+}
+
+// Isolated test client. Do not reuse or modify a normal RuneLite profile/session.
+tasks.register('runIsolated', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = pluginMainClass
+    jvmArgs '-ea'
+    args '--developer-mode', '--disable-telemetry'
+    def testHome = file(System.getenv('SCAPE_STORIES_TEST_HOME') ?: '.test-home')
+    systemProperty 'user.home', testHome.absolutePath
+    doFirst {
+        if (!testHome.isDirectory() && !testHome.mkdirs()) {
+            throw new GradleException("Could not create isolated test home: " + testHome)
+        }
+    }
+}

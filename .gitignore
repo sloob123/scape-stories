@@ -1,0 +1,7 @@
+.gradle/
+build/
+.test-home/
+.idea/
+*.iml
+*.dpapi
+*.log
