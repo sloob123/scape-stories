@@ -1,6 +1,6 @@
 # Scape Stories
 
-A RuneLite plugin for sharing a screenshot and a short caption from the Friends List. **Development preview for Windows.** This build has not been submitted to the Plugin Hub. The service is experimental. Do not post sensitive content.
+A RuneLite plugin for sharing a screenshot and a short caption from the Friends List. **Development preview for Windows.** This build is under Plugin Hub review and has not been approved yet. The service is experimental. Do not post sensitive content.
 
 ## Getting started
 

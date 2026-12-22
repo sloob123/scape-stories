@@ -40,8 +40,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
     internalName = "scape-stories",
     name = "Scape Stories",
     description = "Share manually posted screenshots with Scape Stories.",
-    tags = {"screenshot", "friends", "stories"},
-    enabledByDefault = false
+    tags = {"screenshot", "friends", "stories"}
 )
 public final class ScapeStoriesPlugin extends Plugin
 {
