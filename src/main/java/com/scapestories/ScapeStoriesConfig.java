@@ -15,7 +15,9 @@ public interface ScapeStoriesConfig extends Config
         warning = "Connect to api.scapestories.ca? Scape Stories never asks for or sends your Jagex password or login codes.\n\n"
             + "To recognize your character, we send your character name, a hashed account ID and a key used only by Scape Stories. "
             + "To show stories and control who can see them, we send friend names, privacy settings and story IDs.\n\n"
-            + "Posting shares your selected image, caption, audience and duration. Reporting sends the story ID and reason. Other players provide the images you see.")
+            + "Posting shares your selected image, caption, audience and duration. Reporting sends the story ID and reason. Other players provide the images you see.\n\n"
+            + "Your friends list is not saved. Posts are kept only in memory until they expire or you replace or delete them. "
+            + "We keep your character name, hashed account ID and a key check so we can recognize you. The moderator can view active posts.")
     default boolean apiEnabled() { return false; }
 
     @ConfigItem(keyName = "publicAudience", name = "Allow public stories",

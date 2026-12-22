@@ -22,6 +22,15 @@ Uploads including replacements are limited to five attempts per account and twen
 
 Friends-only refers to registered names on your list when you post. Character ownership is **unverified**. Never rely on a story to verify someone’s identity. Other users can share inappropriate or misleading images. Changes take effect on successful server updates. Loosening settings does not expand an existing restricted post. Logging out or disabling the plugin does not delete a post. Delete it first and check that deletion succeeded.
 
+## Your data
+
+- **Not saved:** your friends list. Friend names are sent while connected, only to find stories and control who can see yours.
+- **Temporary:** posts stay in server memory until they expire or you replace or delete them. The audience you choose and the moderator can view them.
+- **Kept:** your character name, hashed account ID and a key check, so the service can recognize you, plus any moderation rules.
+- **Never requested:** your Jagex password or login codes.
+
+Traffic passes through Cloudflare. See [privacy](PRIVACY.md) for full details.
+
 ## Development
 
 Use JDK 11 and Gradle 8.10. Run `gradle clean test jar` to build and `gradle runIsolated` for a developer client with a separate test home. Online mode uses the real service. A new test home creates different credentials and cannot automatically reclaim an existing name. Keep your original credential files private.
