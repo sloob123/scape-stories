@@ -16,9 +16,8 @@ final class StoryOverlay extends Overlay
     private final Client client;
     private final BufferedImage icon;
     private int candidateIndex = -1;
-    private StoryState.Demo matchedDemo;
+    private StoryState.FriendStory matchedStory;
     private final CameraHover hover = new CameraHover();
-    private int ticks;
 
     StoryOverlay(ScapeStoriesPlugin plugin, Client client, BufferedImage icon)
     {
@@ -27,40 +26,9 @@ final class StoryOverlay extends Overlay
         setPosition(OverlayPosition.DYNAMIC);
     }
 
-    void tick()
-    {
-        if (plugin.live()) return;
-        StoryState.Demo demo = plugin.live() ? matchedDemo : plugin.activeDemo();
-        if (demo == null || client.getGameState() != GameState.LOGGED_IN) { clearRow(); return; }
-        if (demo != matchedDemo || ++ticks % 5 == 0) refreshRow();
-    }
-
     void clearRow()
     {
-        candidateIndex = -1; matchedDemo = null; hover.reset();
-    }
-
-    /** Scan only the selected friend's list and only while demo is active. */
-    void refreshRow()
-    {
-        if (plugin.live()) return;
-        StoryState.Demo demo = plugin.live() ? matchedDemo : plugin.activeDemo();
-        Widget list = client.getWidget(InterfaceID.Friends.LIST);
-        if (demo == null || list == null || list.isHidden() || client.getGameState() != GameState.LOGGED_IN) {
-            clearRow(); return;
-        }
-        if (matchedDemo != demo) { hover.reset(); }
-        matchedDemo = demo; candidateIndex = -1;
-        String target = StoryState.nameKey(plugin.liveRowName(demo));
-        if (target.isEmpty()) return;
-        Widget[] children = list.getDynamicChildren();
-        if (children == null) return;
-        for (Widget child : children) {
-            if (child != null && !child.isHidden() && target.equals(StoryState.nameKey(child.getText()))) {
-                Rectangle bounds = child.getBounds();
-                if (bounds != null && !bounds.isEmpty()) { candidateIndex = child.getIndex(); return; }
-            }
-        }
+        candidateIndex = -1; matchedStory = null; hover.reset();
     }
 
     /** Require continuous dwell on the actual rendered camera rectangle. */
@@ -118,46 +86,44 @@ final class StoryOverlay extends Overlay
 
     @Override public Dimension render(Graphics2D graphics)
     {
-        if (plugin.live()) {
-            Widget list=client.getWidget(InterfaceID.Friends.LIST);
-            if (list==null || list.isHidden() || plugin.capturePending() || plugin.viewingStory()
-                || client.getGameState()!=GameState.LOGGED_IN) { clearRow(); return null; }
-            Widget[] children=list.getDynamicChildren();
-            if (children==null) return null;
-            StoryState.Demo target=null;
-            int index=-1;
-            net.runelite.api.Point mouse=client.getMouseCanvasPosition();
-            Graphics2D g=(Graphics2D)graphics.create();
-            try {
-                g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,12));
-                for (Widget child:children) {
-                    if (child==null || child.isHidden()) continue;
-                    StoryState.Demo item=plugin.friendStory(child.getText());
-                    if (item==null) continue;
-                    Rectangle row=child.getBounds();
-                    if (row==null || list.getBounds()==null) continue;
-                    Rectangle mark=iconBounds(row,row.intersection(list.getBounds()),g.getFontMetrics().stringWidth(item.name));
-                    if (mark==null) continue;
-                    g.drawImage(icon,mark.x,mark.y,mark.width,mark.height,null);
-                    if (mouse!=null && mark.contains(mouse.getX(),mouse.getY())) { target=item; index=child.getIndex(); }
-                }
-            } finally { g.dispose(); }
-            if (target!=matchedDemo) hover.reset();
-            matchedDemo=target; candidateIndex=index;
-        }
+        Widget list=client.getWidget(InterfaceID.Friends.LIST);
+        if (list==null || list.isHidden() || plugin.capturePending() || plugin.viewingStory()
+            || client.getGameState()!=GameState.LOGGED_IN) { clearRow(); return null; }
+        Widget[] children=list.getDynamicChildren();
+        if (children==null) return null;
+        StoryState.FriendStory target=null;
+        int index=-1;
+        net.runelite.api.Point mouse=client.getMouseCanvasPosition();
+        Graphics2D g=(Graphics2D)graphics.create();
+        try {
+            g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,12));
+            for (Widget child:children) {
+                if (child==null || child.isHidden()) continue;
+                StoryState.FriendStory item=plugin.friendStory(child.getText());
+                if (item==null) continue;
+                Rectangle row=child.getBounds();
+                if (row==null || list.getBounds()==null) continue;
+                Rectangle mark=iconBounds(row,row.intersection(list.getBounds()),g.getFontMetrics().stringWidth(item.name));
+                if (mark==null) continue;
+                g.drawImage(icon,mark.x,mark.y,mark.width,mark.height,null);
+                if (mouse!=null && mark.contains(mouse.getX(),mouse.getY())) { target=item; index=child.getIndex(); }
+            }
+        } finally { g.dispose(); }
+        if (target!=matchedStory) hover.reset();
+        matchedStory=target; candidateIndex=index;
         return renderPreview(graphics);
     }
 
     private Dimension renderPreview(Graphics2D graphics)
     {
-        StoryState.Demo demo = plugin.live() ? matchedDemo : plugin.activeDemo();
-        if (demo == null || demo != matchedDemo || plugin.capturePending() || plugin.viewingStory() ||
+        StoryState.FriendStory item = matchedStory;
+        if (item == null || plugin.friendStory(item.name) != item || plugin.capturePending() || plugin.viewingStory() ||
             client.getGameState() != GameState.LOGGED_IN ||
             candidateIndex < 0) { hover.reset(); return null; }
         Widget list = client.getWidget(InterfaceID.Friends.LIST);
         Widget container = client.getWidget(InterfaceID.Friends.LIST_CONTAINER);
         Widget candidate = list == null ? null : list.getChild(candidateIndex);
-        String rowName = plugin.liveRowName(demo);
+        String rowName = item.name;
         if (rowName.isBlank() || list == null || candidate == null || list.isHidden() || candidate.isHidden() ||
             (container != null && container.isHidden()) ||
             candidate.getIndex() < 0 || list.getChild(candidate.getIndex()) != candidate ||
@@ -188,10 +154,10 @@ final class StoryOverlay extends Overlay
             g.setColor(new Color(230, 190, 108));
             g.drawRoundRect(box.x, box.y, box.width - 1, box.height - 1, 10, 10);
             g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
-            g.drawString(plugin.paired() ? "Friend story" : "DEMO • NOT A FRIEND POST", box.x + 8, box.y + 15);
-            Rectangle photo = StoryImages.fit(demo.story.image.getWidth(), demo.story.image.getHeight(),
+            g.drawString("Friend story", box.x + 8, box.y + 15);
+            Rectangle photo = StoryImages.fit(item.story.image.getWidth(), item.story.image.getHeight(),
                 new Rectangle(box.x + 8, box.y + 22, box.width - 16, box.height - 30));
-            g.drawImage(demo.story.image, photo.x, photo.y, photo.width, photo.height, null);
+            g.drawImage(item.story.image, photo.x, photo.y, photo.width, photo.height, null);
         } finally { g.dispose(); }
         return null;
     }

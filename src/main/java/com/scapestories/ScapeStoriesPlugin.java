@@ -80,7 +80,6 @@ public final class ScapeStoriesPlugin extends Plugin
     private StoryPanel panel; // EDT only
     private NavigationButton navigation; // EDT only
     private StoryOverlay overlay; // client thread or plugin lifecycle
-    private int tickCounter;
     private volatile PairLink pair;
     private volatile long consent = StoryState.NO_PROFILE;
 
@@ -92,7 +91,7 @@ public final class ScapeStoriesPlugin extends Plugin
     @Subscribe public void onConfigChanged(net.runelite.client.events.ConfigChanged event) {
         if (!active || !"scapestories".equals(event.getGroup())) return;
         if (!apiEnabled() && pair != null) pair.cancel();
-        clientThread.invoke(() -> { if (active) refreshContext(true); });
+        clientThread.invoke(() -> { if (active) refreshContext(); });
     }
 
     private final AtomicBoolean polling = new AtomicBoolean();
@@ -102,70 +101,46 @@ public final class ScapeStoriesPlugin extends Plugin
     private volatile String pairStatus = "Waiting for login";
     private String pairedName = "";
     private volatile long pairedProfile = StoryState.NO_PROFILE;
-    boolean live() { return paired() && pair.live(); }
-    private volatile java.util.Map<String,StoryState.Demo> feed = java.util.Map.of();
-    StoryState.Demo friendStory(String key) {
-        StoryState.Demo item = feed.get(StoryState.nameKey(key));
+    private volatile java.util.Map<String,StoryState.FriendStory> feed = java.util.Map.of();
+    StoryState.FriendStory friendStory(String key) {
+        StoryState.FriendStory item = feed.get(StoryState.nameKey(key));
         return active && item != null && item.profile == context.profile && context.containsFriend(item.name)
             && item.story.activeAt(java.time.Instant.now()) ? item : null;
     }
     private void applyFeed(PairLink.Result result, long profile) {
-        java.util.Map<String,StoryState.Demo> next=new java.util.HashMap<>();
+        java.util.Map<String,StoryState.FriendStory> next=new java.util.HashMap<>();
         result.friends.forEach((name,story) -> {
-            StoryState.Demo old=feed.get(name);
+            StoryState.FriendStory old=feed.get(name);
             next.put(name,old!=null && old.profile==profile && old.story==story ? old :
-                new StoryState.Demo(profile,name,story,true));
+                new StoryState.FriendStory(profile,name,story));
         });
         feed=java.util.Map.copyOf(next);
     }
-    boolean paired() { return pair != null; }
-    boolean postingBlocked() { return paired() && pair.postingBlocked; }
+    boolean postingBlocked() { return pair != null && pair.postingBlocked; }
     String connection() { return pairStatus; }
-
-    private boolean hasPeer() {
-        if (pair.peer.isEmpty()) return false;
-        FriendContainer container = client.getFriendContainer();
-        if (container == null) return false;
-        Friend[] members = container.getMembers();
-        if (members == null) return false;
-        for (int i = 0; i < Math.min(container.getCount(), members.length); i++) {
-            if (members[i] != null && pair.peer.equals(StoryState.nameKey(members[i].getName()))) return true;
-        }
-        return false;
-    }
 
     private void updateSeat(long profile, StoryState.Privacy privacy) {
         String name = StoryState.nameKey(client.getLocalPlayer().getName());
         PairLink.Snapshot old = seat;
-        if (live()) {
-            FriendContainer container=client.getFriendContainer();
-            Friend[] members=container==null ? null : container.getMembers();
-            if (members==null || container.getCount()>members.length || privacy==StoryState.Privacy.UNKNOWN) {
-                seat=null; feed=java.util.Map.of(); pairStatus="Waiting for friends and privacy settings"; return;
-            }
-            java.util.TreeSet<String> names=new java.util.TreeSet<>();
-            for (int i=0;i<container.getCount();i++) {
-                if (members[i]==null) { seat=null; feed=java.util.Map.of(); return; }
-                String n=StoryState.nameKey(members[i].getName());
-                if (!n.equals(name) && n.matches("[a-z0-9 ]{1,12}")) names.add(n);
-            }
-            List<String> list=List.copyOf(names);
-            if (old==null || !old.name.equals(name) || old.mode!=privacy || !old.friends.equals(list)) {
-                seat = new PairLink.Snapshot(name, privacy, list);
-                // Restrict immediately. Coalesce additions and reorder churn.
-                long now = System.currentTimeMillis();
-                boolean restrict = old == null || old.mode != privacy || !names.containsAll(old.friends);
-                nextPoll = restrict ? 0 : Math.min(nextPoll, Math.max(now, lastAudienceChange + 5000));
-                lastAudienceChange = now;
-            }
-        } else {
-        boolean added = hasPeer();
-        String id = pair.peerId;
-        if (old == null || !old.name.equals(name) || old.mode != privacy ||
-            old.added != added || !old.peerId.equals(id)) {
-            seat = new PairLink.Snapshot(name, id, privacy, added);
-            nextPoll = 0;
+        FriendContainer container=client.getFriendContainer();
+        Friend[] members=container==null ? null : container.getMembers();
+        if (members==null || container.getCount()>members.length || privacy==StoryState.Privacy.UNKNOWN) {
+            seat=null; feed=java.util.Map.of(); pairStatus="Waiting for friends and privacy settings"; return;
         }
+        java.util.TreeSet<String> names=new java.util.TreeSet<>();
+        for (int i=0;i<container.getCount();i++) {
+            if (members[i]==null) { seat=null; feed=java.util.Map.of(); return; }
+            String n=StoryState.nameKey(members[i].getName());
+            if (!n.equals(name) && n.matches("[a-z0-9 ]{1,12}")) names.add(n);
+        }
+        List<String> list=List.copyOf(names);
+        if (old==null || !old.name.equals(name) || old.mode!=privacy || !old.friends.equals(list)) {
+            seat = new PairLink.Snapshot(name, privacy, list);
+            // Restrict immediately. Coalesce additions and reorder churn.
+            long now = System.currentTimeMillis();
+            boolean restrict = old == null || old.mode != privacy || !names.containsAll(old.friends);
+            nextPoll = restrict ? 0 : Math.min(nextPoll, Math.max(now, lastAudienceChange + 5000));
+            lastAudienceChange = now;
         }
         if (pairedProfile == StoryState.NO_PROFILE && !name.isEmpty()) {
             pair.bindProfile(profile);
@@ -181,12 +156,12 @@ public final class ScapeStoriesPlugin extends Plugin
         if (snapshot == null || executor == null || snapshot.name.isEmpty()) return;
         if (profile != pairedProfile) {
             pairStatus = "Character changed. Restart this client.";
-            feed=java.util.Map.of(); stories.clearDemo();
+            feed=java.util.Map.of();
             return;
         }
         long now = System.currentTimeMillis();
         if (now < nextPoll || !polling.compareAndSet(false,true)) return;
-        nextPoll = now + (live() ? (pair.slowPoll ? 60000 : 30000) : 10000);
+        nextPoll = now + (pair.slowPoll ? 60000 : 30000);
         try {
             executor.execute(() -> {
                 try {
@@ -195,20 +170,18 @@ public final class ScapeStoriesPlugin extends Plugin
                     if (!active || snapshot != seat || context.profile != profile) return;
                     if (pair.slowPoll && nextPoll != 0) nextPoll = now + 60000;
                     stories.syncOwn(profile,result.own);
-                    if (live()) applyFeed(result,profile); else stories.setIncoming(context,result.friend);
+                    applyFeed(result,profile);
                     if (snapshot != seat || !active) {
-                        feed=java.util.Map.of(); stories.clearDemo();
+                        feed=java.util.Map.of();
                         return;
                     }
-                    pairStatus = pair.postingBlocked ? "Posting restricted by moderator." : live() ? "Online | " + feed.size() + " friend stories" : (pair.peer.isEmpty() ? "Waiting for other login" :
-                        snapshot.added ? "Paired player in friends" : "Other player outside your list")
-                        + (result.level < 0 ? "" : result.level == 2 ? " | Post: both clients" :
-                            result.level == 1 && snapshot.added ? " | Post: friends" : " | Post: only you");
+                    pairStatus = pair.postingBlocked ? "Posting restricted by moderator." :
+                        "Online | " + feed.size() + " friend stories";
                 } catch (Exception ex) {
                     pair.clearIncoming();
                     if (seat == snapshot) {
-                        if (live()) nextPoll = System.currentTimeMillis() + 30000;
-                        feed=java.util.Map.of(); stories.clearDemo();
+                        nextPoll = System.currentTimeMillis() + 30000;
+                        feed=java.util.Map.of();
                         pairStatus = "HTTP 409".equals(ex.getMessage()) ? "Name or account already linked. Check the character." :
                             "HTTP 403".equals(ex.getMessage()) ? "Account credential rejected." :
                             "Invalid credential".equals(ex.getMessage()) ? "Cannot read the local key." :
@@ -257,7 +230,6 @@ public final class ScapeStoriesPlugin extends Plugin
         pairStatus = "Offline";
         nextPoll = 0;
         active = true;
-        tickCounter = 0;
         worker = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "scape-stories-local-image");
             t.setDaemon(true);
@@ -285,7 +257,7 @@ public final class ScapeStoriesPlugin extends Plugin
             panel.setContext(context);
         });
         clientThread.invoke(() -> {
-            if (active && lifecycle.get() == life) refreshContext(true);
+            if (active && lifecycle.get() == life) refreshContext();
         });
     }
 
@@ -315,10 +287,8 @@ public final class ScapeStoriesPlugin extends Plugin
         ScheduledExecutorService executor = worker;
         worker = null;
         if (executor != null) {
-            if (paired()) {
-                executor.execute(pair::signOut);
-                executor.shutdown();
-            } else executor.shutdownNow();
+            executor.execute(pair::signOut);
+            executor.shutdown();
         }
         if (overlay != null) overlayManager.remove(overlay);
         overlay = null;
@@ -332,67 +302,56 @@ public final class ScapeStoriesPlugin extends Plugin
 
     @Subscribe public void onGameStateChanged(GameStateChanged event)
     {
-        if (active) refreshContext(true);
+        if (active) refreshContext();
     }
 
     @Subscribe public void onGameTick(GameTick event)
     {
         if (!active) return;
-        // Local list is bounded by OSRS. Re-read every 3 game ticks or on an interface refresh.
-        refreshContext(++tickCounter % 3 == 0);
+        refreshContext();
         stories.prune();
     }
 
     @Subscribe public void onScriptPostFired(ScriptPostFired event)
     {
         if (active && event.getScriptId() == ScriptID.FRIENDS_UPDATE) {
-            refreshContext(true);
-            if (overlay != null) overlay.refreshRow();
+            refreshContext();
         }
     }
 
-    @Subscribe public void onClientTick(ClientTick event)
-    {
-        if (active && overlay != null) overlay.tick();
-    }
-
-    private void refreshContext(boolean reloadFriends)
+    private void refreshContext()
     {
         StoryState.Context previous = context;
         long profile = client.getGameState() == GameState.LOGGED_IN && client.getLocalPlayer() != null
             ? client.getAccountHash() : StoryState.NO_PROFILE;
         StoryState.Context next;
-        if (paired() && pairedProfile != StoryState.NO_PROFILE && profile != StoryState.NO_PROFILE &&
+        if (pairedProfile != StoryState.NO_PROFILE && profile != StoryState.NO_PROFILE &&
             (profile != pairedProfile || !pairedName.equals(StoryState.nameKey(client.getLocalPlayer().getName())))) {
             profile = StoryState.NO_PROFILE;
             pairStatus = "Different character. Restart this client.";
         }
         if (profile == StoryState.NO_PROFILE) next = StoryState.Context.NONE;
         else {
-            boolean newProfile = profile != previous.profile;
             StoryState.Privacy privacy = ScapeStoriesConfig.audience(readPrivacy(), config.publicAudience());
-            List<String> names;
-            if (paired()) {
-                if (apiEnabled()) {
-                    if (consent != profile) pairStatus = "Connecting...";
-                    consent = profile;
-                    updateSeat(profile, privacy);
-                } else {
-                    if (consent != StoryState.NO_PROFILE) {
-                        consent = StoryState.NO_PROFILE;
-                        feed = java.util.Map.of();
-                        viewer.dismiss();
-                        pair.cancel();
-                        worker.execute(pair::clearIncoming);
-                    }
-                    seat = null;
-                    pairStatus = "Offline";
+            if (apiEnabled()) {
+                if (consent != profile) pairStatus = "Connecting...";
+                consent = profile;
+                updateSeat(profile, privacy);
+            } else {
+                if (consent != StoryState.NO_PROFILE) {
+                    consent = StoryState.NO_PROFILE;
+                    feed = java.util.Map.of();
+                    viewer.dismiss();
+                    pair.cancel();
+                    worker.execute(pair::clearIncoming);
                 }
-                names = live() ? (seat==null ? List.of() : seat.friends) : seat.added ? List.of(StoryState.PAIRED) : Collections.emptyList();
-            } else names = reloadFriends || newProfile ? demoSlots() : previous.friends;
+                seat = null;
+                pairStatus = "Offline";
+            }
+            List<String> names = seat==null ? List.of() : seat.friends;
             next = new StoryState.Context(profile, privacy, names);
         }
-        if (paired() && !next.loggedIn()) {
+        if (!next.loggedIn()) {
             seat = null;
             if (client.getGameState() != GameState.LOGGED_IN) pairStatus = "Waiting for login";
             if (previous.loggedIn()) {
@@ -403,7 +362,7 @@ public final class ScapeStoriesPlugin extends Plugin
         }
         if (next.profile != previous.profile) {
             invalidateDraft();
-            feed=java.util.Map.of(); stories.clearDemo();
+            feed=java.util.Map.of();
             viewer.dismiss();
             ownButton.hide();
             if (overlay != null) overlay.clearRow();
@@ -414,37 +373,7 @@ public final class ScapeStoriesPlugin extends Plugin
                 if (active && panel != null && context == next) panel.setContext(next);
             });
         }
-        if (paired() && next.loggedIn()) pollPair();
-    }
-
-    // Demo slots are positions, not identities. No name snapshot or stable identifiers.
-    static List<String> demoSlots(int count)
-    {
-        List<String> result = new ArrayList<>();
-        for (int i = 1; i <= count; i++) result.add("Slot " + i);
-        return result;
-    }
-
-    private List<String> demoSlots()
-    {
-        FriendContainer container = client.getFriendContainer();
-        return demoSlots(container == null ? 0 : container.getCount());
-    }
-
-    // Resolve just one slot on the client thread for this draw/menu event only.
-    String liveRowName(StoryState.Demo demo)
-    {
-        if (live()) return demo != null && friendStory(demo.name)==demo ? demo.name : "";
-        if (paired()) return demo != null && context.containsFriend(StoryState.PAIRED) ? pair.peer : "";
-        if (demo == null || !demo.name.startsWith("Slot ")) return "";
-        int index;
-        try { index = Integer.parseInt(demo.name.substring(5)) - 1; }
-        catch (NumberFormatException ex) { return ""; }
-        FriendContainer container = client.getFriendContainer();
-        if (container == null || index < 0 || index >= container.getCount()) return "";
-        Friend[] members = container.getMembers();
-        if (members == null || index >= members.length || members[index] == null) return "";
-        return Objects.toString(members[index].getName(), "");
+        if (next.loggedIn()) pollPair();
     }
 
     /** Candidate visible label; unknown/hidden is never an authorization. */
@@ -456,7 +385,6 @@ public final class ScapeStoriesPlugin extends Plugin
 
     StoryState.Context currentContext() { return context; }
     StoryState.Story localStory(long profile) { stories.prune(); return profile == StoryState.NO_PROFILE ? null : stories.get(profile); }
-    StoryState.Demo activeDemo() { return active ? stories.demoFor(context) : null; }
     boolean capturePending() { return pendingCapture.get() != -1L; }
     boolean viewingStory() { return viewer.peek() != null; }
 
@@ -474,8 +402,8 @@ public final class ScapeStoriesPlugin extends Plugin
             return null;
         }
         StoryState.Context snapshot = context;
-        return viewer.validated(expected, snapshot, expected.isDemo() ? null : localStory(snapshot.profile),
-            expected.isDemo() ? (live() ? friendStory(expected.demo.name) : activeDemo()) : null);
+        return viewer.validated(expected, snapshot, expected.isFriend() ? null : localStory(snapshot.profile),
+            expected.isFriend() ? friendStory(expected.friend.name) : null);
     }
 
     private void startStoryFromHotkey()
@@ -534,7 +462,7 @@ public final class ScapeStoriesPlugin extends Plugin
             !StoryState.nameKey(friend).isEmpty() && StoryState.nameKey(friend).equals(StoryState.nameKey(target));
     }
 
-    private void reportStory(StoryState.Demo item) {
+    private void reportStory(StoryState.FriendStory item) {
         SwingUtilities.invokeLater(() -> {
             if (!connected() || panel == null || friendStory(item.name) != item) return;
             panel.openReport(item);
@@ -542,7 +470,7 @@ public final class ScapeStoriesPlugin extends Plugin
         });
     }
 
-    void submitReport(StoryPanel origin, StoryState.Demo item, StoryPanel.Reason reason) {
+    void submitReport(StoryPanel origin, StoryState.FriendStory item, StoryPanel.Reason reason) {
         PairLink link = pair;
         ScheduledExecutorService executor = worker;
         if (!connected() || executor == null || link == null || !link.reporting || friendStory(item.name) != item) {
@@ -573,66 +501,24 @@ public final class ScapeStoriesPlugin extends Plugin
     @Subscribe public void onMenuOpened(MenuOpened event)
     {
         if (!active || viewingStory() || capturePending() || client.getGameState() != GameState.LOGGED_IN) return;
-        if (live()) {
-            Menu m=client.getMenu();
-            if (m==null || m.getMenuEntries()==null) return;
-            for (MenuEntry e : m.getMenuEntries()) if (e!=null && "View story".equals(e.getOption())) return;
-            for (MenuEntry e : m.getMenuEntries()) if (e!=null) {
-                StoryState.Demo item=friendStory(e.getTarget());
-                if (item==null || !isFriendStoryMenu(e.getOption(),e.getTarget(),e.getParam1(),e.getType(),item.name)) continue;
-                if (pair.reporting)
-                    m.createMenuEntry(1).setOption("Report story").setTarget("").setType(MenuAction.RUNELITE)
-                        .onClick(clicked -> reportStory(item));
-                m.createMenuEntry(1).setOption("View story").setTarget("").setType(MenuAction.RUNELITE)
-                    .onClick(clicked -> {
-                        if (!capturePending() && liveCharacter(item.profile) && friendStory(item.name)==item)
-                            viewer.openDemo(context,item);
-                    });
-                return;
-            }
+        Menu m=client.getMenu();
+        if (m==null || m.getMenuEntries()==null) return;
+        for (MenuEntry e : m.getMenuEntries()) if (e!=null && "View story".equals(e.getOption())) return;
+        for (MenuEntry e : m.getMenuEntries()) if (e!=null) {
+            StoryState.FriendStory item=friendStory(e.getTarget());
+            if (item==null || !isFriendStoryMenu(e.getOption(),e.getTarget(),e.getParam1(),e.getType(),item.name)) continue;
+            if (pair.reporting)
+                m.createMenuEntry(1).setOption("Report story").setTarget("").setType(MenuAction.RUNELITE)
+                    .onClick(clicked -> reportStory(item));
+            m.createMenuEntry(1).setOption("View story").setTarget("").setType(MenuAction.RUNELITE)
+                .onClick(clicked -> {
+                    if (!capturePending() && liveCharacter(item.profile) && friendStory(item.name)==item)
+                        viewer.openFriend(context,item);
+                });
             return;
         }
-        StoryState.Demo story = activeDemo();
-        if (story == null) return;
-        String rowName = liveRowName(story);
-        if (rowName.isBlank()) return;
-        Menu menu = client.getMenu();
-        if (menu == null) return;
-        MenuEntry[] entries = menu.getMenuEntries();
-        if (entries == null) return;
-        boolean matches = false;
-        for (MenuEntry entry : entries) if (entry != null) {
-            if ("View story".equals(entry.getOption())) return;
-            matches |= isFriendStoryMenu(entry.getOption(), entry.getTarget(),
-                entry.getParam1(), entry.getType(), rowName);
-        }
-        if (!matches || activeDemo() != story) return;
-        menu.createMenuEntry(Math.min(1,entries.length))
-            .setOption("View story")
-            .setTarget("")
-            .setType(MenuAction.RUNELITE)
-            .onClick(clicked -> {
-                StoryState.Context now = context;
-                if (active && !capturePending() && liveCharacter(now.profile) && activeDemo() == story)
-                    viewer.openDemo(now,story);
-            });
     }
 
-    void enableDemo(long profile, String friend)
-    {
-        StoryState.Context snapshot = context;
-        if (!active || snapshot.profile != profile) throw new IllegalStateException("Character changed; select a friend again.");
-        stories.setDemo(snapshot, friend, StoryImages.demoImage());
-    }
-
-    void showBackendSample(long profile, String friend, java.awt.image.BufferedImage image)
-    {
-        StoryState.Context snapshot = context;
-        if (!active || snapshot.profile != profile || !snapshot.containsFriend(friend))
-            throw new IllegalStateException("Select a current friend again.");
-        stories.setDemo(snapshot, friend, image);
-    }
-    void clearDemo() { feed=java.util.Map.of(); stories.clearDemo(); }
     void deleteLocal(long profile) {
         if (active && profile != StoryState.NO_PROFILE && context.profile == profile) stories.delete(profile);
     }
@@ -768,11 +654,11 @@ public final class ScapeStoriesPlugin extends Plugin
         } catch (RuntimeException ex) { fail(token, profile, origin, "Cannot capture: " + ex.getMessage()); }
     }
 
-    void saveLocal(long profile, StoryImages.Frame frame, Rectangle selection, String caption, Duration ttl, boolean onlyMe, StoryState.Privacy reviewed, StoryPanel origin)
+    void saveLocal(long profile, StoryImages.Frame frame, Rectangle selection, String caption, Duration ttl, StoryState.Privacy reviewed, StoryPanel origin)
     {
         PairLink.Snapshot snapshot = seat;
-        boolean local = reviewed == StoryState.Privacy.OFF || onlyMe;
-        if (!local && paired() && (!connected() || snapshot == null || profile != pairedProfile || snapshot.name.isEmpty())) {
+        boolean local = reviewed == StoryState.Privacy.OFF;
+        if (!local && (!connected() || snapshot == null || profile != pairedProfile || snapshot.name.isEmpty())) {
             origin.failed("Connect before posting."); return;
         }
         long token = generation.incrementAndGet();
@@ -792,26 +678,18 @@ public final class ScapeStoriesPlugin extends Plugin
                         });
                         return;
                     }
-                    if (paired()) {
-                        if (!connected() || !stillValid(token,profile) || snapshot != seat || snapshot.mode != reviewed) {
-                            fail(token,profile,origin,"Audience changed. Review before posting again."); return;
-                        }
-                        try {
-                            PairLink.Snapshot audience = onlyMe ? snapshot.ownerOnly() : snapshot;
-                            StoryState.Story post = pair.post(audience,cropped,caption,ttl.toHours());
-                            if (!stillValid(token,profile)) return;
-                            stories.setOwn(profile,post);
-                            nextPoll = 0;
-                            deliver(token,profile,origin,() -> origin.saved(post));
-                        } catch (java.io.IOException ex) {
-                            fail(token,profile,origin,"HTTP 429".equals(ex.getMessage()) ? "Upload limit reached. Try again in 15 minutes." : "HTTP 403".equals(ex.getMessage()) ? "Posting restricted or credential rejected." : "Post unconfirmed. Check connection and caption.");
-                        }
-                        return;
+                    if (!connected() || !stillValid(token,profile) || snapshot != seat || snapshot.mode != reviewed) {
+                        fail(token,profile,origin,"Audience changed. Review before posting again."); return;
                     }
-                    deliver(token, profile, origin, () -> {
-                        try { origin.saved(stories.save(profile, cropped, caption, ttl)); }
-                        catch (RuntimeException ex) { origin.failed(ex.getMessage()); }
-                    });
+                    try {
+                        StoryState.Story post = pair.post(snapshot,cropped,caption,ttl.toHours());
+                        if (!stillValid(token,profile)) return;
+                        stories.setOwn(profile,post);
+                        nextPoll = 0;
+                        deliver(token,profile,origin,() -> origin.saved(post));
+                    } catch (java.io.IOException ex) {
+                        fail(token,profile,origin,"HTTP 429".equals(ex.getMessage()) ? "Upload limit reached. Try again in 15 minutes." : "HTTP 403".equals(ex.getMessage()) ? "Posting restricted or credential rejected." : "Post unconfirmed. Check connection and caption.");
+                    }
                 } catch (RuntimeException ex) { fail(token, profile, origin, "Unable to prepare selected image."); }
             });
         } catch (RejectedExecutionException ex) { origin.failed("Plugin is stopping."); }

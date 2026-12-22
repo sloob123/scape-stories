@@ -66,9 +66,8 @@ public class StoryImagesTest
         BufferedImage resized=StoryImages.cropAndScale(original,new Rectangle(0,0,2400,1200),1600,1200);
         assertEquals(1600,resized.getWidth()); assertEquals(800,resized.getHeight());
     }
-    @Test public void demoAndToolbarArtGeneratedLocally()
+    @Test public void toolbarArtGeneratedLocally()
     {
-        assertEquals(480,StoryImages.demoImage().getWidth());
         assertEquals(24,StoryImages.icon().getWidth());
     }
 }

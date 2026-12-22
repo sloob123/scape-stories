@@ -7,17 +7,17 @@ final class StoryViewer
     {
         final long profile;
         final StoryState.Story story;
-        final StoryState.Demo demo;
-        View(long profile, StoryState.Story story, StoryState.Demo demo)
+        final StoryState.FriendStory friend;
+        View(long profile, StoryState.Story story, StoryState.FriendStory friend)
         {
-            this.profile = profile; this.story = story; this.demo = demo;
+            this.profile = profile; this.story = story; this.friend = friend;
         }
-        boolean isDemo() { return demo != null; }
-        String title() { if (isDemo() && demo.live) return demo.name + " - Friend story"; if (isDemo() && StoryState.PAIRED.equals(demo.name)) return "Friend story"; return isDemo() ? "DEMO · " + demo.name + " (not a friend post)" : "My story"; }
-        boolean validFor(StoryState.Context context, StoryState.Story own, StoryState.Demo currentDemo)
+        boolean isFriend() { return friend != null; }
+        String title() { return isFriend() ? friend.name + " - Friend story" : "My story"; }
+        boolean validFor(StoryState.Context context, StoryState.Story own, StoryState.FriendStory currentFriend)
         {
             return context.loggedIn() && context.profile == profile &&
-                (isDemo() ? demo == currentDemo && context.containsFriend(demo.name) : story == own);
+                (isFriend() ? friend == currentFriend && context.containsFriend(friend.name) : story == own);
         }
     }
 
@@ -31,19 +31,19 @@ final class StoryViewer
         return true;
     }
 
-    synchronized boolean openDemo(StoryState.Context context, StoryState.Demo demo)
+    synchronized boolean openFriend(StoryState.Context context, StoryState.FriendStory friend)
     {
-        if (!context.loggedIn() || demo == null || demo.profile != context.profile ||
-            !context.containsFriend(demo.name)) return false;
-        current = new View(context.profile, demo.story, demo);
+        if (!context.loggedIn() || friend == null || friend.profile != context.profile ||
+            !context.containsFriend(friend.name)) return false;
+        current = new View(context.profile, friend.story, friend);
         return true;
     }
 
-    /** Reject stale image/character/demo references at render time, including replacements and expiry. */
-    synchronized View validated(View expected, StoryState.Context context, StoryState.Story own, StoryState.Demo demo)
+    /** Reject stale image/character/friend references at render time, including replacements and expiry. */
+    synchronized View validated(View expected, StoryState.Context context, StoryState.Story own, StoryState.FriendStory friend)
     {
         if (expected == null || current != expected) return null;
-        if (!expected.validFor(context, own, demo)) current = null;
+        if (!expected.validFor(context, own, friend)) current = null;
         return current;
     }
 

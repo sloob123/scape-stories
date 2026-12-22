@@ -79,27 +79,6 @@ final class StoryImages
         return out;
     }
 
-    static BufferedImage demoImage()
-    {
-        BufferedImage image = new BufferedImage(480, 260, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = image.createGraphics();
-        try {
-            g.setPaint(new GradientPaint(0, 0, new Color(36, 60, 57), 480, 260, new Color(32, 35, 46)));
-            g.fillRect(0, 0, 480, 260);
-            g.setColor(new Color(225, 192, 113));
-            g.fillRoundRect(30, 34, 54, 44, 10, 10);
-            g.setColor(new Color(35, 43, 40));
-            g.fillOval(45, 43, 24, 24);
-            g.setColor(Color.WHITE);
-            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 26));
-            g.drawString("Scape Stories — demo", 30, 126);
-            g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 16));
-            g.drawString("This is a generated sample image.", 30, 163);
-            g.drawString("No friend posted it. Nothing was uploaded.", 30, 190);
-        } finally { g.dispose(); }
-        return image;
-    }
-
     static BufferedImage icon()
     {
         BufferedImage image = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);

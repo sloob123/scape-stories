@@ -3,13 +3,12 @@ package com.scapestories;
 import java.awt.image.BufferedImage;
 import java.time.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 
 final class StoryState
 {
     static final long NO_PROFILE = -1L;
-    static final int CAPTION_LIMIT = 120; // provisional prototype UI limit
-    // Prevent large resource growth when testing multiple characters. Refuse, don't evict active stories.
+    static final int CAPTION_LIMIT = 120;
+    // Prevent large resource growth when switching characters. Refuse, don't evict active stories.
     static final int MAX_PROFILES = 8;
 
     enum Privacy
@@ -33,25 +32,6 @@ final class StoryState
         if (name == null) return "";
         return name.replaceAll("<[^>]*>", "").replace('\u00a0', ' ').replace('_', ' ')
             .strip().toLowerCase(Locale.ROOT);
-    }
-
-    static Duration duration(String input, TimeUnit unit)
-    {
-        try {
-            long number = Long.parseLong(input.strip());
-            if (number <= 0) throw new IllegalArgumentException("Enter a positive whole number.");
-            long multiplier;
-            switch (unit) {
-                case SECONDS: multiplier = 1; break;
-                case MINUTES: multiplier = 60; break;
-                case HOURS: multiplier = 3600; break;
-                case DAYS: multiplier = 86400; break;
-                default: throw new IllegalArgumentException("Unsupported duration unit.");
-            }
-            return Duration.ofSeconds(Math.multiplyExact(number, multiplier));
-        } catch (NumberFormatException | ArithmeticException ex) {
-            throw new IllegalArgumentException("Invalid or too-large duration.", ex);
-        }
     }
 
     static final class Context
@@ -99,20 +79,18 @@ final class StoryState
         boolean activeAt(Instant time) { return time.isBefore(expires); }
     }
 
-    static final class Demo
+    /** A story received from someone on the local friends list. */
+    static final class FriendStory
     {
         final long profile;
         final String name;
         final Story story;
-        final boolean live;
-        Demo(long profile, String name, Story story) { this(profile,name,story,false); }
-        Demo(long profile, String name, Story story, boolean live) { this.live=live; this.profile = profile; this.name = name; this.story = story; }
+        FriendStory(long profile, String name, Story story) { this.profile = profile; this.name = name; this.story = story; }
     }
 
     private final Clock clock;
     private final Map<Long, Story> own = new HashMap<>();
     private final java.util.Set<Long> localOnly = new java.util.HashSet<>();
-    private Demo demo;
 
     StoryState(Clock clock) { this.clock = Objects.requireNonNull(clock); }
 
@@ -160,33 +138,8 @@ final class StoryState
         else own.put(profile, story);
     }
 
-    static final String PAIRED = "Paired player";
-    synchronized void setIncoming(Context context, Story story) {
-        if (story == null || !context.containsFriend(PAIRED) || !story.activeAt(clock.instant())) {
-            demo = null;
-        } else if (demo == null || demo.profile != context.profile || demo.story != story) {
-            demo = new Demo(context.profile, PAIRED, story);
-        }
-    }
-
     synchronized void delete(long profile) { localOnly.remove(profile); own.remove(profile); }
 
-    synchronized void setDemo(Context context, String name, BufferedImage image)
-    {
-        if (!context.loggedIn() || !context.containsFriend(name))
-            throw new IllegalArgumentException("Choose a current friend from your local list.");
-        Instant now = clock.instant();
-        demo = new Demo(context.profile, name, new Story(image, "Simulated preview — not a friend post.", now, now.plusSeconds(600)));
-    }
-
-    synchronized Demo demoFor(Context context)
-    {
-        if (demo != null && (!demo.story.activeAt(clock.instant()) || demo.profile != context.profile
-            || !context.containsFriend(demo.name))) demo = null;
-        return demo;
-    }
-
-    synchronized void clearDemo() { demo = null; }
     synchronized void prune() { Instant now = clock.instant(); own.values().removeIf(s -> !s.activeAt(now)); localOnly.retainAll(own.keySet()); }
-    synchronized void clear() { own.clear(); localOnly.clear(); demo = null; }
+    synchronized void clear() { own.clear(); localOnly.clear(); }
 }

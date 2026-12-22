@@ -23,7 +23,7 @@ public class StoryViewerTest
         Instant now = Instant.now();
         return new StoryState.Story(IMAGE, "Original caption", now, now.plusSeconds(60));
     }
-    private static StoryState.Demo demo() { return new StoryState.Demo(SELF.profile, "Sample Friend", story()); }
+    private static StoryState.FriendStory friend() { return new StoryState.FriendStory(SELF.profile, "Sample Friend", story()); }
 
     @Test public void ownStoryRequiresLoggedInProfileAndImage()
     {
@@ -33,7 +33,7 @@ public class StoryViewerTest
         StoryState.Story story = story();
         assertTrue(viewer.openOwn(SELF, story));
         assertSame(story, viewer.peek().story);
-        assertFalse(viewer.peek().isDemo());
+        assertFalse(viewer.peek().isFriend());
         assertEquals("My story", viewer.peek().title());
         assertSame(viewer.peek(), viewer.validated(viewer.peek(), SELF, story, null));
     }
@@ -60,28 +60,28 @@ public class StoryViewerTest
         assertNull(viewer.validated(viewer.peek(), StoryState.Context.NONE, story, null));
     }
 
-    @Test public void demoViewClearlyLabeledAndRequiresCurrentFriend()
+    @Test public void friendViewNamesSenderAndRequiresCurrentFriend()
     {
         StoryViewer viewer = new StoryViewer();
-        StoryState.Demo demo = demo();
-        assertFalse(viewer.openDemo(OTHER, demo));
-        assertFalse(viewer.openDemo(StoryState.Context.NONE, demo));
-        assertTrue(viewer.openDemo(SELF, demo));
-        assertTrue(viewer.peek().isDemo());
-        assertTrue(viewer.peek().title().contains("not a friend post"));
-        assertSame(demo.story, viewer.peek().story);
-        assertSame(viewer.peek(), viewer.validated(viewer.peek(), SELF, null, demo));
+        StoryState.FriendStory friend = friend();
+        assertFalse(viewer.openFriend(OTHER, friend));
+        assertFalse(viewer.openFriend(StoryState.Context.NONE, friend));
+        assertTrue(viewer.openFriend(SELF, friend));
+        assertTrue(viewer.peek().isFriend());
+        assertEquals("Sample Friend - Friend story", viewer.peek().title());
+        assertSame(friend.story, viewer.peek().story);
+        assertSame(viewer.peek(), viewer.validated(viewer.peek(), SELF, null, friend));
         StoryState.Context removed = new StoryState.Context(SELF.profile, StoryState.Privacy.ON, List.of());
-        assertNull(viewer.validated(viewer.peek(), removed, null, demo));
-        assertFalse(viewer.openDemo(removed, demo));
+        assertNull(viewer.validated(viewer.peek(), removed, null, friend));
+        assertFalse(viewer.openFriend(removed, friend));
     }
 
-    @Test public void demoReplacementOrClearInvalidatesViewer()
+    @Test public void friendReplacementOrRemovalInvalidatesViewer()
     {
         StoryViewer viewer = new StoryViewer();
-        viewer.openDemo(SELF, demo());
-        assertNull(viewer.validated(viewer.peek(), SELF, null, demo()));
-        viewer.openDemo(SELF, demo());
+        viewer.openFriend(SELF, friend());
+        assertNull(viewer.validated(viewer.peek(), SELF, null, friend()));
+        viewer.openFriend(SELF, friend());
         assertNull(viewer.validated(viewer.peek(), SELF, null, null));
     }
 
@@ -90,7 +90,7 @@ public class StoryViewerTest
         StoryViewer viewer = new StoryViewer();
         viewer.openOwn(SELF, story());
         StoryViewer.View old = viewer.peek();
-        viewer.openDemo(SELF, demo());
+        viewer.openFriend(SELF, friend());
         StoryViewer.View newer = viewer.peek();
         assertNull(viewer.validated(old, SELF, null, null));
         assertSame(newer, viewer.peek());
@@ -168,7 +168,7 @@ public class StoryViewerTest
         Canvas canvas = new Canvas();
         StoryViewer viewer = new StoryViewer();
         StoryViewerInput input = new StoryViewerInput(viewer);
-        viewer.openDemo(SELF, demo());
+        viewer.openFriend(SELF, friend());
         assertFalse(input.mouseReleased(event(canvas,MouseEvent.MOUSE_RELEASED,MouseEvent.BUTTON1)).isConsumed());
         assertNotNull(viewer.peek());
         assertTrue(input.mousePressed(event(canvas,MouseEvent.MOUSE_PRESSED,MouseEvent.BUTTON3)).isConsumed());

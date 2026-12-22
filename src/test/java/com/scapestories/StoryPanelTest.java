@@ -50,8 +50,8 @@ public class StoryPanelTest
             StoryState store = new StoryState(Clock.systemUTC());
             StoryPanel panel = new StoryPanel(new ScapeStoriesPlugin(store));
             try {
-                StoryState.Demo item = new StoryState.Demo(9, "alpha",
-                    store.save(9, StoryImages.icon(), "hello", Duration.ofHours(1)), true);
+                StoryState.FriendStory item = new StoryState.FriendStory(9, "alpha",
+                    store.save(9, StoryImages.icon(), "hello", Duration.ofHours(1)));
                 JButton send = button(panel, "Send report");
                 assertFalse(effectivelyVisible(send));
                 panel.openReport(item);
@@ -118,7 +118,7 @@ public class StoryPanelTest
         SwingUtilities.invokeAndWait(() -> {
             StoryPanel panel = new StoryPanel(new ScapeStoriesPlugin());
             try {
-                panel.setContext(new StoryState.Context(9, StoryState.Privacy.ON, List.of()));
+                panel.setContext(new StoryState.Context(9, StoryState.Privacy.OFF, List.of()));
                 Component composer = byName(panel,"Story composer");
                 Component crop = byName(panel,"Custom crop controls");
                 assertNotNull(composer); assertNotNull(crop);
@@ -132,10 +132,26 @@ public class StoryPanelTest
                 assertEquals(StoryPanel.Expiration.DAY,expires.getSelectedItem());
                 modes.setSelectedItem(StoryPanel.Mode.CROP);
                 assertTrue(effectivelyVisible(crop));
-                assertFalse(button(panel,"Post story").isEnabled());
+                assertFalse(button(panel,"Save locally").isEnabled());
                 modes.setSelectedItem(StoryPanel.Mode.FULL);
                 assertFalse(effectivelyVisible(crop));
-                assertTrue(button(panel,"Post story").isEnabled());
+                assertTrue(button(panel,"Save locally").isEnabled());
+            } finally { panel.closePanel(); }
+        });
+    }
+
+    @Test public void postingStaysDisabledWithoutAConnection() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() -> {
+            StoryPanel panel = new StoryPanel(new ScapeStoriesPlugin());
+            try {
+                BufferedImage screenshot = new BufferedImage(200,100,BufferedImage.TYPE_INT_RGB);
+                long profile = 9;
+                for (StoryState.Privacy mode : List.of(StoryState.Privacy.ON,StoryState.Privacy.FRIENDS,StoryState.Privacy.UNKNOWN)) {
+                    panel.setContext(new StoryState.Context(profile++, mode, List.of()));
+                    panel.onCaptured(new StoryImages.Frame(screenshot,null));
+                    assertFalse(button(panel,"Post story").isEnabled());
+                }
             } finally { panel.closePanel(); }
         });
     }
@@ -165,7 +181,7 @@ public class StoryPanelTest
                 assertNotNull(capture); assertNotNull(save); assertNotNull(cancel);
                 assertFalse(capture.isEnabled()); assertFalse(save.isEnabled());
                 assertFalse(effectivelyVisible(save));
-                panel.setContext(new StoryState.Context(9,StoryState.Privacy.UNKNOWN,List.of("Example friend")));
+                panel.setContext(new StoryState.Context(9,StoryState.Privacy.OFF,List.of("Example friend")));
                 assertTrue(capture.isEnabled()); assertFalse(save.isEnabled()); assertFalse(viewOwn.isEnabled());
                 assertTrue(effectivelyVisible(capture)); assertFalse(effectivelyVisible(cancel));
                 capture.doClick(); // no game: inactive plugin simulates immediate capture failure
@@ -192,14 +208,14 @@ public class StoryPanelTest
         SwingUtilities.invokeAndWait(() -> {
             StoryPanel panel = new StoryPanel(new ScapeStoriesPlugin());
             try {
-                panel.setContext(new StoryState.Context(9,StoryState.Privacy.ON,List.of()));
+                panel.setContext(new StoryState.Context(9,StoryState.Privacy.OFF,List.of()));
                 BufferedImage screenshot=new BufferedImage(200,100,BufferedImage.TYPE_INT_RGB);
                 panel.onCaptured(new StoryImages.Frame(screenshot,null));
                 JComboBox<?> expiration=(JComboBox<?>) byName(panel,"Story expiration");
                 expiration.setSelectedItem(StoryPanel.Expiration.SIX_HOURS);
                 panel.beginDraft(true);
                 assertEquals(StoryPanel.Expiration.SIX_HOURS,expiration.getSelectedItem());
-                assertTrue(button(panel,"Post story").isEnabled());
+                assertTrue(button(panel,"Save locally").isEnabled());
             } finally { panel.closePanel(); }
         });
     }

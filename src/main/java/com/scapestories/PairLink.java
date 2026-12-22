@@ -15,7 +15,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
-/** One temporary seat. Network and image work run on the serial plugin worker. */
+/** Service connection for one character. Network and image work run on the serial plugin worker. */
 final class PairLink {
     interface Directory { Filepath get() throws IOException; }
     private final OkHttpClient http;
@@ -36,7 +36,6 @@ final class PairLink {
         if (call != null) call.cancel();
     }
 
-    boolean live() { return true; }
     private final Map<String,String> cursors = new HashMap<>();
     private final Map<String,StoryState.Story> photos = new HashMap<>();
     private String registered = "";
@@ -51,10 +50,8 @@ final class PairLink {
             throw new IllegalStateException("Restart to switch characters");
         profile = account;
     }
-    volatile String peer = "";
-    volatile String peerId = "";
-    private String known = "", ownId = "";
-    private StoryState.Story incoming, own;
+    private String ownId = "";
+    private StoryState.Story own;
 
     private String session = "";
     private long renewAt;
@@ -65,10 +62,9 @@ final class PairLink {
         session = "";
         clearIncoming();
 
-        known = ownId = "";
+        ownId = "";
         ownHidden = false;
-        own = incoming = null;
-        peer = peerId = "";
+        own = null;
     }
 
     synchronized void signOut() {
@@ -81,33 +77,14 @@ final class PairLink {
 
     synchronized void clearIncoming() {
         photos.clear(); cursors.clear();
-        incoming = null;
-        known = "";
     }
 
     static final class Snapshot {
-        final String name, peerId;
+        final String name;
         final StoryState.Privacy mode;
-        final boolean added;
         final List<String> friends;
         Snapshot(String name, StoryState.Privacy mode, List<String> friends) {
             this.name=name; this.mode=mode; this.friends=List.copyOf(friends);
-            added=false; peerId="";
-        }
-        Snapshot(String name, String peerId, StoryState.Privacy mode, boolean added) {
-            this.name = name;
-            this.peerId = peerId;
-            this.mode = mode;
-            this.added = added; friends=List.of();
-        }
-        Snapshot ownerOnly() {
-            return new Snapshot(name, "", StoryState.Privacy.OFF, false);
-        }
-        JsonObject access() {
-            JsonObject data = new JsonObject();
-            data.addProperty("mode", mode.name());
-            data.addProperty("grant", added && mode == StoryState.Privacy.FRIENDS ? peerId : "");
-            return data;
         }
     }
 
@@ -146,7 +123,7 @@ final class PairLink {
         data.addProperty("name", name);
         data.addProperty("fingerprint",fingerprint);
         data.addProperty("credential",PairCredential.load(directory.get().joinSegment("credentials"),fingerprint));
-        JsonObject result = json("POST",live() ? "session" : "join",data);
+        JsonObject result = json("POST","session",data);
         session = result.get("session").getAsString();
         renewAt = System.nanoTime() + (result.get("lifetime").getAsLong()-30)*1_000_000_000L;
 
@@ -187,13 +164,11 @@ final class PairLink {
     synchronized StoryState.Story post(Snapshot seat, BufferedImage image, String caption, long hours) throws IOException {
         if (!seat.mode.mayPublishRemotely()) throw new IOException("Sharing disabled");
         join(seat.name);
-        JsonObject data = seat.access();
-        if (live()) {
-            data.remove("grant");
-            JsonArray allow = new JsonArray();
-            if (seat.mode == StoryState.Privacy.FRIENDS) seat.friends.forEach(allow::add);
-            data.add("allow", allow);
-        }
+        JsonObject data = new JsonObject();
+        data.addProperty("mode", seat.mode.name());
+        JsonArray allow = new JsonArray();
+        if (seat.mode == StoryState.Privacy.FRIENDS) seat.friends.forEach(allow::add);
+        data.add("allow", allow);
         data.addProperty("image",Base64.getEncoder().encodeToString(encode(image)));
         data.addProperty("hours",hours);
         data.addProperty("caption",caption);
@@ -215,16 +190,10 @@ final class PairLink {
     }
 
     static final class Result {
-        final StoryState.Story own, friend;
-        final int level;
+        final StoryState.Story own;
         final Map<String,StoryState.Story> friends;
         Result(StoryState.Story own, Map<String,StoryState.Story> items) {
-            this.own=own; friends=Map.copyOf(items); friend=null; level=-1;
-        }
-        Result(StoryState.Story own, StoryState.Story friend, int level) {
-            this.own = own;
-            this.friend = friend;
-            this.level = level; friends=Map.of();
+            this.own=own; friends=Map.copyOf(items);
         }
     }
 
@@ -240,10 +209,6 @@ final class PairLink {
 
     synchronized Result poll(Snapshot seat) throws IOException {
         join(seat.name);
-        return livePoll(seat);
-    }
-
-    private Result livePoll(Snapshot seat) throws IOException {
         JsonObject data = new JsonObject(), watch = new JsonObject();
         cursors.keySet().retainAll(seat.friends);
         photos.keySet().retainAll(seat.friends);

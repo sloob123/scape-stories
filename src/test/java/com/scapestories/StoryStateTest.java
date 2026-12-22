@@ -78,20 +78,6 @@ public class StoryStateTest
         assertNotNull(store.get(1));
         clock.advance(10); assertNotNull(save(99,"",30)); assertNull(store.get(1));
     }
-    @Test public void customDuration()
-    {
-        assertEquals(Duration.ofSeconds(17),StoryState.duration("17",TimeUnit.SECONDS));
-        assertEquals(Duration.ofMinutes(37),StoryState.duration("37",TimeUnit.MINUTES));
-        assertEquals(Duration.ofHours(79),StoryState.duration("79",TimeUnit.HOURS));
-        assertEquals(Duration.ofDays(19),StoryState.duration("19",TimeUnit.DAYS));
-    }
-    @Test public void invalidDurationAndOverflow()
-    {
-        for(String arg: new String[]{"", "0", "-1", "1.5","9223372036854775807"}) {
-            try { StoryState.duration(arg,TimeUnit.DAYS); fail(arg); }
-            catch (IllegalArgumentException expected) { }
-        }
-    }
     @Test public void candidatePrivacyIsFailClosed()
     {
         assertEquals(StoryState.Privacy.ON,StoryState.Privacy.parse("<col=00ff00>On</col>"));
@@ -100,23 +86,6 @@ public class StoryStateTest
         assertFalse(StoryState.Privacy.OFF.mayPublishRemotely());
         assertFalse(StoryState.Privacy.parse("Private").mayPublishRemotely());
         assertFalse(StoryState.Privacy.parse(null).mayPublishRemotely());
-    }
-    @Test public void demoRequiresKnownLocalFriendAndIsLabeled()
-    {
-        StoryState.Context context=new StoryState.Context(1,StoryState.Privacy.OFF,List.of("Some Friend"));
-        try { store.setDemo(context,"Other",image); fail(); } catch (IllegalArgumentException expected) { }
-        store.setDemo(context,"some_friend",image);
-        assertNotNull(store.demoFor(context));
-        assertTrue(store.demoFor(context).story.caption.contains("not a friend post"));
-        // A demo is synthetic and does not imply any visibility or online status, even with Off.
-        assertNull(store.demoFor(new StoryState.Context(1,StoryState.Privacy.OFF,List.of("Other"))));
-    }
-    @Test public void demoExpiresAndNeverCrossesProfile()
-    {
-        StoryState.Context context=new StoryState.Context(1,StoryState.Privacy.ON,List.of("Friend"));
-        store.setDemo(context,"Friend",image);
-        assertNull(store.demoFor(new StoryState.Context(2,StoryState.Privacy.ON,List.of("Friend"))));
-        store.setDemo(context,"Friend",image); clock.advance(600); assertNull(store.demoFor(context));
     }
     @Test public void concurrentReplacementHasOneActiveValue()
     {

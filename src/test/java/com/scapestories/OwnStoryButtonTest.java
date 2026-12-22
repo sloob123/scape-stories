@@ -45,20 +45,8 @@ public class OwnStoryButtonTest
         assertNull(OwnStoryButton.buttonBounds(null));
     }
 
-    @Test public void ownPostAloneNeverCreatesAFriendMenu()
+    @Test public void blankFriendNameNeverMatchesAMenu()
     {
-        StoryState state = new StoryState(java.time.Clock.systemUTC());
-        StoryState.Context ctx = new StoryState.Context(11,StoryState.Privacy.ON,java.util.List.of(StoryState.PAIRED));
-        state.setOwn(11,story());
-        assertNull(state.demoFor(ctx));
-        state.setIncoming(ctx,story());
-        assertNotNull(state.demoFor(ctx));
-        state.setIncoming(ctx,null);
-        assertNull(state.demoFor(ctx));
-        assertNotNull(state.get(11));
-        StoryState.Story expired = new StoryState.Story(story().image,"",Instant.EPOCH,Instant.EPOCH.plusSeconds(1));
-        state.setIncoming(ctx,expired);
-        assertNull(state.demoFor(ctx));
         assertFalse(ScapeStoriesPlugin.isFriendStoryMenu("Message","Someone",InterfaceID.Friends.LIST,MenuAction.CC_OP,""));
     }
 
