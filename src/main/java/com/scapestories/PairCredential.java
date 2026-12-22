@@ -32,16 +32,17 @@ final class PairCredential {
 
     static String load(Filepath folder, String fingerprint) throws IOException {
         if (!fingerprint.matches("[0-9a-f]{64}")) throw new IOException("Invalid fingerprint");
-        folder.createDirectories();
         Filepath file = folder.joinSegment(fingerprint + ".key");
         byte[] clear = new byte[32];
         try {
             if (!file.exists()) {
                 new SecureRandom().nextBytes(clear);
                 try {
+                    folder.createDirectories();
                     file.write(clear, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                } catch (java.nio.file.FileAlreadyExistsException concurrent) {
-                    // Another client created this character's key first.
+                } catch (IOException ex) {
+                    // Another client may have created this character's key first.
+                    if (!file.exists()) throw new IOException("Cannot save key", ex);
                 }
             }
             try (java.io.InputStream input = file.openInputStream()) {

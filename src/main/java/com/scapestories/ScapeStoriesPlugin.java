@@ -212,7 +212,7 @@ public final class ScapeStoriesPlugin extends Plugin
                         pairStatus = "HTTP 409".equals(ex.getMessage()) ? "Name or account already linked. Check the character." :
                             "HTTP 403".equals(ex.getMessage()) ? "Account credential rejected." :
                             "Invalid credential".equals(ex.getMessage()) ? "Cannot read the local key." :
-                            ex instanceof java.nio.file.FileSystemException ? "Can't save the Scape Stories key. Check folder permissions." :
+                            "Cannot save key".equals(ex.getMessage()) ? "Can't save the Scape Stories key. Check folder permissions." :
                             "Waiting for Scape Stories. Retrying in 30 seconds.";
                     }
                 } finally { polling.set(false); }
