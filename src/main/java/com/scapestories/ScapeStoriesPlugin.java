@@ -37,6 +37,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
  * game input, or claims of verified identity/relationships.
  */
 @PluginDescriptor(
+    internalName = "scapestories",
     name = "Scape Stories",
     description = "Share manually posted screenshots with Scape Stories.",
     tags = {"screenshot", "friends", "stories"},
@@ -44,6 +45,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public final class ScapeStoriesPlugin extends Plugin
 {
+    @Inject private okhttp3.OkHttpClient http;
     @Inject private Client client;
     @Inject private ClientThread clientThread;
     @Inject private DrawManager drawManager;
@@ -83,21 +85,21 @@ public final class ScapeStoriesPlugin extends Plugin
     private volatile PairLink pair;
     private volatile long consent = StoryState.NO_PROFILE;
 
-    boolean connected() { return consent != StoryState.NO_PROFILE && consent == context.profile; }
+    boolean apiEnabled() { return active && config != null && config.apiEnabled(); }
+    boolean connected() { return apiEnabled() && consent != StoryState.NO_PROFILE && consent == context.profile; }
+    boolean hiddenOnServer() { return pair != null && pair.ownHidden; }
+    boolean localOnly(long profile) { return stories.isLocal(profile); }
 
-    void connect(long profile) {
-        if (!active || profile == StoryState.NO_PROFILE || context.profile != profile) return;
-        if (!com.sun.jna.Platform.isWindows()) {
-            pairStatus = "Sharing requires Windows credential protection.";
-            return;
-        }
-        consent = profile;
-        pairStatus = "Connecting...";
-        clientThread.invoke(() -> { if (active && consent == profile) refreshContext(true); });
+    @Subscribe public void onConfigChanged(net.runelite.client.events.ConfigChanged event) {
+        if (!active || !"scapestories".equals(event.getGroup())) return;
+        if (!apiEnabled() && pair != null) pair.cancel();
+        clientThread.invoke(() -> { if (active) refreshContext(true); });
     }
+
     private final AtomicBoolean polling = new AtomicBoolean();
     private volatile PairLink.Snapshot seat;
     private volatile long nextPoll;
+    private volatile long lastAudienceChange;
     private volatile String pairStatus = "Waiting for login";
     private String pairedName = "";
     private volatile long pairedProfile = StoryState.NO_PROFILE;
@@ -150,7 +152,12 @@ public final class ScapeStoriesPlugin extends Plugin
             }
             List<String> list=List.copyOf(names);
             if (old==null || !old.name.equals(name) || old.mode!=privacy || !old.friends.equals(list)) {
-                seat=new PairLink.Snapshot(name,privacy,list); nextPoll=0;
+                seat = new PairLink.Snapshot(name, privacy, list);
+                // Restrict immediately. Coalesce additions and reorder churn.
+                long now = System.currentTimeMillis();
+                boolean restrict = old == null || old.mode != privacy || !names.containsAll(old.friends);
+                nextPoll = restrict ? 0 : Math.min(nextPoll, Math.max(now, lastAudienceChange + 5000));
+                lastAudienceChange = now;
             }
         } else {
         boolean added = hasPeer();
@@ -180,18 +187,18 @@ public final class ScapeStoriesPlugin extends Plugin
         }
         long now = System.currentTimeMillis();
         if (now < nextPoll || !polling.compareAndSet(false,true)) return;
-        nextPoll = now + (live() ? 5000 : 10000);
+        nextPoll = now + (live() ? (pair.slowPoll ? 60000 : 30000) : 10000);
         try {
             executor.execute(() -> {
                 try {
                     if (!active || snapshot != seat) return;
                     PairLink.Result result = pair.poll(snapshot);
                     if (!active || snapshot != seat || context.profile != profile) return;
-                    stories.setOwn(profile,result.own);
+                    if (pair.slowPoll && nextPoll != 0) nextPoll = now + 60000;
+                    stories.syncOwn(profile,result.own);
                     if (live()) applyFeed(result,profile); else stories.setIncoming(context,result.friend);
                     if (snapshot != seat || !active) {
                         feed=java.util.Map.of(); stories.clearDemo();
-                        stories.delete(profile);
                         return;
                     }
                     pairStatus = pair.postingBlocked ? "Posting restricted by moderator." : live() ? "Online | " + feed.size() + " friend stories" : (pair.peer.isEmpty() ? "Waiting for other login" :
@@ -201,11 +208,13 @@ public final class ScapeStoriesPlugin extends Plugin
                 } catch (Exception ex) {
                     pair.clearIncoming();
                     if (seat == snapshot) {
+                        if (live()) nextPoll = System.currentTimeMillis() + 30000;
                         feed=java.util.Map.of(); stories.clearDemo();
                         pairStatus = "HTTP 409".equals(ex.getMessage()) ? "Name or account already linked. Check the character." :
                             "HTTP 403".equals(ex.getMessage()) ? "Account credential rejected." :
-                            "Windows credential unavailable".equals(ex.getMessage()) ? "Cannot unlock the Windows credential." :
-                            "Sync failed. Retrying.";
+                            "Invalid credential".equals(ex.getMessage()) ? "Cannot read the local key." :
+                            ex instanceof java.nio.file.FileSystemException ? "Can't save the Scape Stories key. Check folder permissions." :
+                            "Waiting for Scape Stories. Retrying in 30 seconds.";
                     }
                 } finally { polling.set(false); }
             });
@@ -243,7 +252,7 @@ public final class ScapeStoriesPlugin extends Plugin
     @Override protected void startUp()
     {
         long life = lifecycle.incrementAndGet();
-        pair = new PairLink();
+        pair = new PairLink(http, this::getPluginDirectory, this::apiEnabled);
         pairedProfile = consent = StoryState.NO_PROFILE;
         pairedName = "";
         pairStatus = "Offline";
@@ -285,6 +294,7 @@ public final class ScapeStoriesPlugin extends Plugin
     {
         lifecycle.incrementAndGet();
         active = false;
+        if (pair != null) pair.cancel();
         consent = StoryState.NO_PROFILE;
         feed = java.util.Map.of();
         seat = null;
@@ -364,8 +374,21 @@ public final class ScapeStoriesPlugin extends Plugin
             StoryState.Privacy privacy = ScapeStoriesConfig.audience(readPrivacy(), config.publicAudience());
             List<String> names;
             if (paired()) {
-                if (consent == profile) updateSeat(profile, privacy);
-                else seat = null;
+                if (apiEnabled()) {
+                    if (consent != profile) pairStatus = "Connecting...";
+                    consent = profile;
+                    updateSeat(profile, privacy);
+                } else {
+                    if (consent != StoryState.NO_PROFILE) {
+                        consent = StoryState.NO_PROFILE;
+                        feed = java.util.Map.of();
+                        viewer.dismiss();
+                        pair.cancel();
+                        worker.execute(pair::clearIncoming);
+                    }
+                    seat = null;
+                    pairStatus = "Offline";
+                }
                 names = live() ? (seat==null ? List.of() : seat.friends) : seat.added ? List.of(StoryState.PAIRED) : Collections.emptyList();
             } else names = reloadFriends || newProfile ? demoSlots() : previous.friends;
             next = new StoryState.Context(profile, privacy, names);
@@ -512,6 +535,42 @@ public final class ScapeStoriesPlugin extends Plugin
             !StoryState.nameKey(friend).isEmpty() && StoryState.nameKey(friend).equals(StoryState.nameKey(target));
     }
 
+    private void reportStory(StoryState.Demo item) {
+        SwingUtilities.invokeLater(() -> {
+            if (!connected() || panel == null || friendStory(item.name) != item) return;
+            panel.openReport(item);
+            showComposer(panel);
+        });
+    }
+
+    void submitReport(StoryPanel origin, StoryState.Demo item, StoryPanel.Reason reason) {
+        PairLink link = pair;
+        ScheduledExecutorService executor = worker;
+        if (!connected() || executor == null || link == null || !link.reporting || friendStory(item.name) != item) {
+            origin.reportFinished(item, false);
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                boolean received = false;
+                try {
+                    if (connected() && pair == link && friendStory(item.name) == item) {
+                        link.report(item.name, item.story, reason);
+                        received = true;
+                    }
+                } catch (java.io.IOException | RuntimeException ignored) {
+                    // Only a positive server response counts as confirmation.
+                }
+                boolean confirmed = received;
+                SwingUtilities.invokeLater(() -> {
+                    if (active && panel == origin && pair == link) origin.reportFinished(item, confirmed);
+                });
+            });
+        } catch (RejectedExecutionException stopped) {
+            origin.reportFinished(item, false);
+        }
+    }
+
     @Subscribe public void onMenuOpened(MenuOpened event)
     {
         if (!active || viewingStory() || capturePending() || client.getGameState() != GameState.LOGGED_IN) return;
@@ -522,6 +581,9 @@ public final class ScapeStoriesPlugin extends Plugin
             for (MenuEntry e : m.getMenuEntries()) if (e!=null) {
                 StoryState.Demo item=friendStory(e.getTarget());
                 if (item==null || !isFriendStoryMenu(e.getOption(),e.getTarget(),e.getParam1(),e.getType(),item.name)) continue;
+                if (pair.reporting)
+                    m.createMenuEntry(1).setOption("Report story").setTarget("").setType(MenuAction.RUNELITE)
+                        .onClick(clicked -> reportStory(item));
                 m.createMenuEntry(1).setOption("View story").setTarget("").setType(MenuAction.RUNELITE)
                     .onClick(clicked -> {
                         if (!capturePending() && liveCharacter(item.profile) && friendStory(item.name)==item)
@@ -643,6 +705,28 @@ public final class ScapeStoriesPlugin extends Plugin
         } finally { graphics.dispose(); }
     }
 
+    static void redactChat(Client client, BufferedImage frame) {
+        Dimension canvas = new Dimension(client.getCanvasWidth(), client.getCanvasHeight());
+        Widget chat = client.getWidget(InterfaceID.Chatbox.UNIVERSE);
+        if (chat == null || chat.isHidden() || client.isMenuOpen())
+            throw new IllegalArgumentException("Chat layout unavailable");
+        maskFriends(frame, chat.getBounds(), canvas);
+        Widget area = client.getWidget(InterfaceID.Chatbox.CHATAREA);
+        if (area != null && !area.isHidden()) maskFriends(frame, area.getBounds(), canvas);
+        Widget pm = client.getWidget(InterfaceID.PmChat.CONTAINER);
+        if (pm != null && !pm.isHidden()) {
+            for (int id = InterfaceID.PmChat.PM1; id <= InterfaceID.PmChat.PM5; id++) {
+                Widget line = client.getWidget(id);
+                if (line == null) throw new IllegalArgumentException("Missing PM line");
+                if (line.isHidden() || line.getText() == null || line.getText().isEmpty()) continue;
+                Rectangle bounds = line.getBounds();
+                if (bounds == null || bounds.isEmpty()) throw new IllegalArgumentException("Missing PM bounds");
+                // Long split messages can extend beyond the widget width.
+                maskFriends(frame, new Rectangle(0, bounds.y - 4, canvas.width, bounds.height + 8), canvas);
+            }
+        }
+    }
+
     private void receiveFrame(long token, long profile, StoryPanel origin, Image image)
     {
         if (!pendingCapture.compareAndSet(token, -1)) return;
@@ -653,6 +737,12 @@ public final class ScapeStoriesPlugin extends Plugin
         try {
             // Copy on the callback thread: the renderer is free to reuse its frame afterward.
             BufferedImage frame = StoryImages.copyFrame(image);
+            try {
+                redactChat(client, frame);
+            } catch (RuntimeException unavailable) {
+                fail(token, profile, origin, "Cannot hide chat safely. Close menus, show the chatbox and retry.");
+                return;
+            }
             Widget list = client.getWidget(InterfaceID.Friends.LIST);
             if (list != null && !list.isHidden()) {
                 Widget container = client.getWidget(InterfaceID.Friends.LIST_CONTAINER);
@@ -682,7 +772,8 @@ public final class ScapeStoriesPlugin extends Plugin
     void saveLocal(long profile, StoryImages.Frame frame, Rectangle selection, String caption, Duration ttl, boolean onlyMe, StoryState.Privacy reviewed, StoryPanel origin)
     {
         PairLink.Snapshot snapshot = seat;
-        if (paired() && (snapshot == null || profile != pairedProfile || snapshot.name.isEmpty())) {
+        boolean local = reviewed == StoryState.Privacy.OFF || onlyMe;
+        if (!local && paired() && (!connected() || snapshot == null || profile != pairedProfile || snapshot.name.isEmpty())) {
             origin.failed("Connect before posting."); return;
         }
         long token = generation.incrementAndGet();
@@ -695,8 +786,15 @@ public final class ScapeStoriesPlugin extends Plugin
                 try {
                     BufferedImage cropped = StoryImages.cropAndScale(frame.original, selection,
                         StoryImages.MAX_STORY_WIDTH, StoryImages.MAX_STORY_HEIGHT);
+                    if (local) {
+                        deliver(token, profile, origin, () -> {
+                            try { origin.saved(stories.save(profile, cropped, caption, ttl)); }
+                            catch (RuntimeException ex) { origin.failed(ex.getMessage()); }
+                        });
+                        return;
+                    }
                     if (paired()) {
-                        if (!stillValid(token,profile) || snapshot != seat || snapshot.mode != reviewed) {
+                        if (!connected() || !stillValid(token,profile) || snapshot != seat || snapshot.mode != reviewed) {
                             fail(token,profile,origin,"Audience changed. Review before posting again."); return;
                         }
                         try {
@@ -707,7 +805,7 @@ public final class ScapeStoriesPlugin extends Plugin
                             nextPoll = 0;
                             deliver(token,profile,origin,() -> origin.saved(post));
                         } catch (java.io.IOException ex) {
-                            fail(token,profile,origin,"HTTP 403".equals(ex.getMessage()) ? "Posting restricted or credential rejected." : "Post unconfirmed. Check connection and caption.");
+                            fail(token,profile,origin,"HTTP 429".equals(ex.getMessage()) ? "Upload limit reached. Try again in 15 minutes." : "HTTP 403".equals(ex.getMessage()) ? "Posting restricted or credential rejected." : "Post unconfirmed. Check connection and caption.");
                         }
                         return;
                     }

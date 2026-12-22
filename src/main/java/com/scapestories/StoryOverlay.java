@@ -181,7 +181,7 @@ final class StoryOverlay extends Overlay
             if (client.isMenuOpen()) { hover.reset(); return null; }
             net.runelite.api.Point mouse = client.getMouseCanvasPosition();
             if (!hover.ready(mark, mouse, System.nanoTime())) return null;
-            Rectangle box = popupBounds(row, listBounds, canvas, 254, 176);
+            Rectangle box = popupBounds(row, listBounds, canvas, 254, 159);
             if (box.width < 150 || box.height < 90) return null;
             g.setColor(new Color(20, 25, 27, 245));
             g.fillRoundRect(box.x, box.y, box.width, box.height, 10, 10);
@@ -190,11 +190,8 @@ final class StoryOverlay extends Overlay
             g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
             g.drawString(plugin.paired() ? "Friend story" : "DEMO • NOT A FRIEND POST", box.x + 8, box.y + 15);
             Rectangle photo = StoryImages.fit(demo.story.image.getWidth(), demo.story.image.getHeight(),
-                new Rectangle(box.x + 8, box.y + 22, box.width - 16, box.height - 47));
+                new Rectangle(box.x + 8, box.y + 22, box.width - 16, box.height - 30));
             g.drawImage(demo.story.image, photo.x, photo.y, photo.width, photo.height, null);
-            g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
-            g.setColor(new Color(220, 220, 220));
-            g.drawString("Local sample — nothing shared", box.x + 8, box.y + box.height - 9);
         } finally { g.dispose(); }
         return null;
     }

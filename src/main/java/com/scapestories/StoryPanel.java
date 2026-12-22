@@ -19,6 +19,50 @@ import net.runelite.client.ui.PluginPanel;
 /** Swing sidebar; all methods modifying its state run on the EDT. */
 final class StoryPanel extends PluginPanel
 {
+    enum Reason {
+        DISLIKE("dislike", "I don't like this"),
+        OFF_TOPIC("off_topic", "Not OSRS"),
+        ILLICIT("illicit", "Illicit material");
+
+        final String code, label;
+        Reason(String code, String label) { this.code = code; this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
+    private final JPanel reportSection = section("Report story");
+    private final JTextArea reportTarget = note("");
+    private final JComboBox<Reason> reason = new JComboBox<>(Reason.values());
+    private final JButton submit = new JButton("Send report");
+    private final JButton cancelReport = new JButton("Cancel report");
+    private StoryState.Demo reporting;
+
+    void openReport(StoryState.Demo item) {
+        if (closed || (reporting != null && !cancelReport.isEnabled())) return;
+        reporting = item;
+        reportTarget.setText("Report story by " + item.name + "\nChoose a reason for moderator review.");
+        reason.setSelectedIndex(-1);
+        reason.setEnabled(true);
+        submit.setEnabled(false);
+        cancelReport.setEnabled(true);
+        reportSection.setVisible(true);
+        revalidate();
+        SwingUtilities.invokeLater(() -> reportSection.scrollRectToVisible(
+            new Rectangle(0, 0, reportSection.getWidth(), reportSection.getHeight())));
+    }
+
+    private void clearReport() {
+        reporting = null;
+        reportSection.setVisible(false);
+        reportTarget.setText("");
+        reason.setSelectedIndex(-1);
+    }
+
+    void reportFinished(StoryState.Demo item, boolean received) {
+        if (closed || reporting != item) return;
+        clearReport();
+        status(received ? "Report sent for review." : "Report unconfirmed. Check the story and try again.");
+    }
+
     enum Mode {
         FULL("Full game canvas"), VIEWPORT("Game viewport"), CROP("Drag a crop");
         final String label;
@@ -57,12 +101,12 @@ final class StoryPanel extends PluginPanel
     private final JPanel draftControls = section("Draft details");
     private final JPanel cropSection = section("Custom crop controls");
     private final JPanel ownSection = section("Active story controls");
-    private final JTextArea message = note("Offline prototype. No uploads, network access or friend posts.");
+    private final JTextArea message = note("Log in to capture.");
     private final JTextArea ownInfo = note("No local story.");
     private final JTextArea demoInfo = note("Choose a friend to display a clearly labeled, simulated story for 10 minutes.");
     private final JTextArea connection = note("Waiting for login");
     private final Timer timer;
-    private final JButton connect = new JButton("Connect");
+    private final JTextArea apiWarning = note("API OFF - Online stories disabled. In RuneLite settings, open Scape Stories and turn on Connect to Scape Stories API.");
 
     private StoryState.Context context = StoryState.Context.NONE;
     private StoryImages.Frame frame;
@@ -81,16 +125,27 @@ final class StoryPanel extends PluginPanel
         title.setFont(title.getFont().deriveFont(Font.BOLD, 18f));
         addFull(content, title);
         addFull(content, message);
+        addFull(reportSection, reportTarget);
+        reason.setName("Report reason");
+        addFull(reportSection, reason);
+        addFull(reportSection, submit);
+        addFull(reportSection, cancelReport);
+        reportSection.setVisible(false);
+        content.add(reportSection);
+        reason.addActionListener(e -> submit.setEnabled(reporting != null && reason.getSelectedIndex() >= 0));
+        cancelReport.addActionListener(e -> clearReport());
+        submit.addActionListener(e -> {
+            if (reporting == null || reason.getSelectedIndex() < 0) return;
+            submit.setEnabled(false);
+            cancelReport.setEnabled(false);
+            reason.setEnabled(false);
+            status("Sending report...");
+            plugin.submitReport(this, reporting, (Reason) reason.getSelectedItem());
+        });
         if (plugin.live()) {
-            message.setText("Offline. Connect to view and share stories.");
+            apiWarning.setForeground(new Color(255, 184, 78));
+            addFull(content, apiWarning);
             addFull(content, connection);
-            addFull(content, note("Connect sends your character name, account fingerprint, generated credential, audience and friend names to stories.kcharlebois.com. Names are unverified. Other players can post images. Check your crop before posting."));
-            addFull(content, connect);
-            connect.addActionListener(e -> {
-                plugin.connect(context.profile);
-                status("Delete your story before disconnecting if you want it removed.");
-                updateButtons();
-            });
         }
         gap(content, 12);
         addFull(content, stateText);
@@ -148,7 +203,7 @@ final class StoryPanel extends PluginPanel
         viewOwn.addActionListener(e -> plugin.viewOwnStory(context.profile));
         delete.addActionListener(e -> {
             if (context.loggedIn()) {
-                if (plugin.paired()) {
+                if (plugin.paired() && !plugin.localOnly(context.profile)) {
                     setBusy(true);
                     status("Deleting story...");
                     plugin.deletePaired(context.profile, this);
@@ -254,11 +309,12 @@ final class StoryPanel extends PluginPanel
         boolean friendsChanged = changed || !context.friends.equals(next.friends);
         context = next;
         if (changed) {
+            clearReport();
             resetDraft();
             lastStory = null;
             status(next.loggedIn() ? "Ready." : "Log in to capture.");
         }
-        stateText.setText(context.loggedIn() ? "Character connected" : "Not logged in");
+        stateText.setText(context.loggedIn() ? "Logged in" : "Not logged in");
         privacy.setText("Audience: " + (context.privacy == StoryState.Privacy.UNKNOWN ? "unknown" :
             context.privacy.name().toLowerCase(java.util.Locale.ROOT)) + (plugin.live() ? "" : " (candidate)"));
         if (friendsChanged && !plugin.paired()) {
@@ -280,7 +336,7 @@ final class StoryPanel extends PluginPanel
         custom = null;
         setBusy(false);
         updateSelection();
-        status("Screenshot captured locally. Choose a region and review before saving.");
+        status("Chatbox masked. Check overhead text and overlays before sharing.");
         revealIfRequested();
     }
 
@@ -300,7 +356,7 @@ final class StoryPanel extends PluginPanel
     {
         if (closed) return;
         resetDraft();
-        status(plugin.paired() ? "Posted to the server." : "Local story saved. Nothing shared.");
+        status(plugin.localOnly(context.profile) ? "Saved locally until expiry or logout. Nothing uploaded." : "Posted to the server.");
         refreshStory();
     }
     private void status(String value) { message.setText(value == null ? "Unable to complete the action." : value); }
@@ -391,7 +447,7 @@ final class StoryPanel extends PluginPanel
             // Validate the duration before crop processing. The store validates again at commit.
             Instant.now().plus(ttl);
             setBusy(true);
-            status(plugin.paired() ? "Posting to the server..." : "Saving locally...");
+            status(plugin.paired() && context.privacy.mayPublishRemotely() ? "Posting to the server..." : "Saving locally...");
             plugin.saveLocal(context.profile, frame, region(), text, ttl, onlyMe.isSelected(), context.privacy, this);
         } catch (RuntimeException ex) { failed("Cannot save: " + ex.getMessage()); }
     }
@@ -399,13 +455,18 @@ final class StoryPanel extends PluginPanel
     private void refreshStory()
     {
         if (closed) return;
+        if (reporting != null && cancelReport.isEnabled() &&
+            (!plugin.connected() || plugin.friendStory(reporting.name) != reporting)) {
+            clearReport();
+            status("Story no longer available. Nothing sent.");
+        }
         if (plugin.paired() && !connection.getText().equals(plugin.connection())) connection.setText(plugin.connection());
         StoryState.Story story = plugin.localStory(context.profile);
         lastStory = story;
         if (story == null) ownInfo.setText("No active story for this character.");
         else {
             long remaining = Math.max(0, Duration.between(Instant.now(), story.expires).getSeconds());
-            ownInfo.setText("Expires in " + formatDuration(remaining) + (story.caption.isEmpty() ? "" : "\n" + story.caption));
+            ownInfo.setText((plugin.localOnly(context.profile) ? "Local only. " : plugin.hiddenOnServer() ? "Hidden from players. " : "") + "Expires in " + formatDuration(remaining) + (story.caption.isEmpty() ? "" : "\n" + story.caption));
         }
         StoryState.Demo demo = plugin.activeDemo();
         demoInfo.setText(demo == null ? "Demo slots follow internal order and may move. Checks every 10s. No friend names sent." :
@@ -444,7 +505,9 @@ final class StoryPanel extends PluginPanel
         cropSection.setVisible(hasFrame && mode.getSelectedItem() == Mode.CROP);
         retake.setEnabled(editing && !busy);
         cancel.setEnabled(editing && (!plugin.paired() || !busy));
-        save.setEnabled(!plugin.postingBlocked() && hasFrame && !busy && region() != null && duration.getSelectedItem() != null
+        boolean local = context.privacy == StoryState.Privacy.OFF;
+        if (plugin.live()) save.setText(local ? "Save locally" : "Post story");
+        save.setEnabled((local || !plugin.postingBlocked()) && hasFrame && !busy && region() != null && duration.getSelectedItem() != null
             && caption.getText().codePointCount(0, caption.getText().length()) <= StoryState.CAPTION_LIMIT);
         mode.setEnabled(hasFrame && !busy);
         duration.setEnabled(hasFrame && !busy);
@@ -453,9 +516,12 @@ final class StoryPanel extends PluginPanel
             String label = !plugin.live() ? audienceLabel(context, onlyMe.isSelected()) :
                 context.privacy==StoryState.Privacy.ON ? "Public to all signed-in players" :
                 context.privacy==StoryState.Privacy.FRIENDS ? "Registered friends only" : "Sharing disabled";
-            connect.setVisible(!plugin.connected());
-            connect.setEnabled(context.loggedIn() && !plugin.connected());
-            if (plugin.live() && (!plugin.connected() || !context.privacy.mayPublishRemotely())) save.setEnabled(false);
+            apiWarning.setVisible(!plugin.apiEnabled());
+            connection.setVisible(plugin.apiEnabled());
+            if (local && !plugin.apiEnabled() && hasOwn && !plugin.localOnly(context.profile))
+                label = "Offline. An earlier upload may still be visible.";
+            if (local) label = "Only you. This image stays on this device.";
+            if (plugin.live() && !local && (!plugin.connected() || !context.privacy.mayPublishRemotely())) save.setEnabled(false);
             if (!label.equals(audience.getText())) audience.setText(label);
         }
         caption.setEnabled(hasFrame && !busy);
@@ -463,7 +529,7 @@ final class StoryPanel extends PluginPanel
         viewOwn.setVisible(hasOwn);
         delete.setVisible(hasOwn);
         viewOwn.setEnabled(hasOwn && !busy);
-        delete.setEnabled(hasOwn && !busy);
+        delete.setEnabled(hasOwn && !busy && (!plugin.live() || plugin.connected() || plugin.localOnly(context.profile)));
         demoFriend.setEnabled(available && demoFriend.getItemCount() > 0);
         showDemo.setEnabled(available && demoFriend.getSelectedItem() != null);
         clearDemo.setEnabled(available && plugin.activeDemo() != null);
@@ -471,7 +537,7 @@ final class StoryPanel extends PluginPanel
         repaint();
     }
 
-    void closePanel() { closed = true; timer.stop();  resetDraft(); lastStory = null; updateButtons(); }
+    void closePanel() { closed = true; clearReport(); timer.stop();  resetDraft(); lastStory = null; updateButtons(); }
 
     private final class CropCanvas extends JComponent
     {

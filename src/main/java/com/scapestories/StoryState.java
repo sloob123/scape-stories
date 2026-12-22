@@ -111,6 +111,7 @@ final class StoryState
 
     private final Clock clock;
     private final Map<Long, Story> own = new HashMap<>();
+    private final java.util.Set<Long> localOnly = new java.util.HashSet<>();
     private Demo demo;
 
     StoryState(Clock clock) { this.clock = Objects.requireNonNull(clock); }
@@ -134,6 +135,7 @@ final class StoryState
             throw new IllegalStateException("Local prototype has reached its eight-character memory limit.");
         Story result = new Story(image, caption, now, expiry);
         own.put(profile, result);
+        localOnly.add(profile);
         return result;
     }
 
@@ -144,7 +146,16 @@ final class StoryState
         return story;
     }
 
+    synchronized boolean isLocal(long profile) {
+        return get(profile) != null && localOnly.contains(profile);
+    }
+
+    synchronized void syncOwn(long profile, Story story) {
+        if (!isLocal(profile)) setOwn(profile, story);
+    }
+
     synchronized void setOwn(long profile, Story story) {
+        localOnly.remove(profile);
         if (story == null) own.remove(profile);
         else own.put(profile, story);
     }
@@ -158,7 +169,7 @@ final class StoryState
         }
     }
 
-    synchronized void delete(long profile) { own.remove(profile); }
+    synchronized void delete(long profile) { localOnly.remove(profile); own.remove(profile); }
 
     synchronized void setDemo(Context context, String name, BufferedImage image)
     {
@@ -176,6 +187,6 @@ final class StoryState
     }
 
     synchronized void clearDemo() { demo = null; }
-    synchronized void prune() { Instant now = clock.instant(); own.values().removeIf(s -> !s.activeAt(now)); }
-    synchronized void clear() { own.clear(); demo = null; }
+    synchronized void prune() { Instant now = clock.instant(); own.values().removeIf(s -> !s.activeAt(now)); localOnly.retainAll(own.keySet()); }
+    synchronized void clear() { own.clear(); localOnly.clear(); demo = null; }
 }

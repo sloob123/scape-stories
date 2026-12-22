@@ -32,7 +32,7 @@ final class OwnStoryButtonOverlay extends Overlay
     private Rectangle titleBar()
     {
         if (client.getGameState() != GameState.LOGGED_IN ||
-            plugin.capturePending() || plugin.viewingStory() || client.isMenuOpen()) return null;
+            plugin.capturePending() || plugin.viewingStory()) return null;
         Rectangle list = visibleBounds(InterfaceID.Friends.LIST);
         if (list == null) return null;
         Rectangle container = visibleBounds(InterfaceID.Friends.LIST_CONTAINER);
@@ -73,7 +73,8 @@ final class OwnStoryButtonOverlay extends Overlay
             if (g.getFontMetrics().stringWidth(stats)>available) stats=world;
             if (g.getFontMetrics().stringWidth(stats)<=available)
                 g.drawString(stats,mark.x+mark.width+3,mark.y+13);
-            button.show(context.profile,story,mark,System.nanoTime());
+            if (client.isMenuOpen()) button.hide();
+            else button.show(context.profile,story,mark,System.nanoTime());
         } finally { g.dispose(); }
         return null;
     }

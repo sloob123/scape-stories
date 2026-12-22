@@ -4,7 +4,10 @@ import com.google.gson.*;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.*;
-import java.net.*;
+import okhttp3.*;
+import net.runelite.client.util.Filepath;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
@@ -14,11 +17,33 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 /** One temporary seat. Network and image work run on the serial plugin worker. */
 final class PairLink {
+    interface Directory { Filepath get() throws IOException; }
+    private final OkHttpClient http;
+    private final Directory directory;
+    private final BooleanSupplier enabled;
+    private volatile Call inFlight;
+
+    PairLink(OkHttpClient client, Directory directory, BooleanSupplier enabled) {
+        this.directory = directory;
+        this.enabled = enabled;
+        this.http = client.newBuilder().followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build();
+    }
+
+    void cancel() {
+        Call call = inFlight;
+        if (call != null) call.cancel();
+    }
+
     boolean live() { return true; }
     private final Map<String,String> cursors = new HashMap<>();
     private final Map<String,StoryState.Story> photos = new HashMap<>();
     private String registered = "";
     private volatile long profile = StoryState.NO_PROFILE;
+    volatile boolean ownHidden;
+    volatile boolean reporting;
+    volatile boolean slowPoll;
     volatile boolean postingBlocked;
 
     void bindProfile(long account) {
@@ -35,10 +60,13 @@ final class PairLink {
     private long renewAt;
 
     private void forgetSession() {
+        reporting = false;
+        slowPoll = false;
         session = "";
         clearIncoming();
 
         known = ownId = "";
+        ownHidden = false;
         own = incoming = null;
         peer = peerId = "";
     }
@@ -84,26 +112,24 @@ final class PairLink {
     }
 
     private byte[] request(String method, String path, JsonObject body) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL("https://stories.kcharlebois.com/v2/"+path).openConnection(Proxy.NO_PROXY);
-        c.setInstanceFollowRedirects(false);
-        c.setUseCaches(false);
-        c.setConnectTimeout(2000);
-        c.setReadTimeout(4000);
-        c.setRequestMethod(method);
-        if (!"session".equals(path) || !"POST".equals(method)) c.setRequestProperty("Authorization","Bearer "+session);
+        if (!enabled.getAsBoolean()) throw new IOException("API off");
+        Request.Builder request = new Request.Builder().url("https://api.scapestories.ca/v2/" + path)
+            .header("Cache-Control", "no-store");
+        if (!"session".equals(path) || !"POST".equals(method))
+            request.header("Authorization", "Bearer " + session);
+        RequestBody payload = body == null ? null :
+            RequestBody.create(MediaType.parse("application/json"), body.toString());
+        Call call = http.newCall(request.method(method, payload).build());
+        inFlight = call;
         try {
-            if (body != null) {
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type","application/json");
-                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-                c.setFixedLengthStreamingMode(payload.length);
-                try (OutputStream out = c.getOutputStream()) { out.write(payload); }
+            if (!enabled.getAsBoolean()) throw new IOException("API off");
+            try (Response response = call.execute()) {
+                if (response.code() == 401) forgetSession();
+                if (response.code() != 200) throw new IOException("HTTP " + response.code());
+                if (response.body() == null) throw new IOException("Empty response");
+                return response.body().byteStream().readNBytes(path.startsWith("image/") ? 200001 : 512000);
             }
-            int status = c.getResponseCode();
-            if (status == 401) forgetSession();
-            if (status != 200) throw new IOException("HTTP "+status);
-            try (InputStream in = c.getInputStream()) { return in.readNBytes(path.startsWith("image/") ? 200001 : 512000); }
-        } finally { c.disconnect(); }
+        } finally { inFlight = null; }
     }
 
     private JsonObject json(String method, String route, JsonObject data) throws IOException {
@@ -111,16 +137,15 @@ final class PairLink {
     }
 
     synchronized void join(String name) throws IOException {
+        if (!enabled.getAsBoolean()) throw new IOException("API off");
         if (name.isEmpty()) throw new IOException("Missing character");
         if (!registered.isEmpty() && !registered.equals(name)) throw new IOException("HTTP 409");
         if (!session.isEmpty() && System.nanoTime() < renewAt) return;
         JsonObject data = new JsonObject();
         String fingerprint = PairCredential.fingerprint(profile);
-        java.nio.file.Path directory = net.runelite.client.RuneLite.RUNELITE_DIR.toPath()
-            .resolve("scape-stories").resolve("credentials");
         data.addProperty("name", name);
         data.addProperty("fingerprint",fingerprint);
-        data.addProperty("credential",PairCredential.load(directory,fingerprint));
+        data.addProperty("credential",PairCredential.load(directory.get().joinSegment("credentials"),fingerprint));
         JsonObject result = json("POST",live() ? "session" : "join",data);
         session = result.get("session").getAsString();
         renewAt = System.nanoTime() + (result.get("lifetime").getAsLong()-30)*1_000_000_000L;
@@ -160,10 +185,10 @@ final class PairLink {
     }
 
     synchronized StoryState.Story post(Snapshot seat, BufferedImage image, String caption, long hours) throws IOException {
+        if (!seat.mode.mayPublishRemotely()) throw new IOException("Sharing disabled");
         join(seat.name);
         JsonObject data = seat.access();
         if (live()) {
-            if (!seat.mode.mayPublishRemotely()) throw new IOException("Sharing disabled");
             data.remove("grant");
             JsonArray allow = new JsonArray();
             if (seat.mode == StoryState.Privacy.FRIENDS) seat.friends.forEach(allow::add);
@@ -176,6 +201,7 @@ final class PairLink {
         own = new StoryState.Story(image,caption,Instant.ofEpochSecond(response.get("created").getAsLong()),
             Instant.ofEpochSecond(response.get("expires").getAsLong()));
 
+        ownHidden = false;
         ownId = response.get("id").getAsString();
         return own;
     }
@@ -202,6 +228,16 @@ final class PairLink {
         }
     }
 
+    synchronized void report(String name, StoryState.Story expected, StoryPanel.Reason reason) throws IOException {
+        if (!reporting || expected == null || photos.get(name) != expected || !cursors.containsKey(name))
+            throw new IOException("Story changed");
+        JsonObject data = new JsonObject();
+        data.addProperty("id", cursors.get(name));
+        data.addProperty("reason", reason.code);
+        if (!json("POST", "report", data).get("received").getAsBoolean())
+            throw new IOException("Report not confirmed");
+    }
+
     synchronized Result poll(Snapshot seat) throws IOException {
         join(seat.name);
         return livePoll(seat);
@@ -215,10 +251,14 @@ final class PairLink {
         data.add("known",watch);
         data.addProperty("mode",seat.mode.name());
         JsonObject response = json("POST","poll",data);
+        reporting=response.has("report_reasons") && response.get("report_reasons").getAsBoolean();
+        slowPoll=response.has("slow_poll") && response.get("slow_poll").getAsBoolean();
         postingBlocked=response.get("posting_blocked").getAsBoolean();
+        ownHidden = false;
         if (response.get("own").isJsonNull()) { own=null; ownId=""; }
         else {
             JsonObject meta=response.getAsJsonObject("own");
+            ownHidden = meta.has("hidden") && meta.get("hidden").getAsBoolean();
             if (!meta.get("id").getAsString().equals(ownId)) {
                 own=load(meta); ownId=meta.get("id").getAsString();
             }
