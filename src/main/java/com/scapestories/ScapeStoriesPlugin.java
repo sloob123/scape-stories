@@ -37,7 +37,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
  * game input, or claims of verified identity/relationships.
  */
 @PluginDescriptor(
-    internalName = "scapestories",
+    internalName = "scape-stories",
     name = "Scape Stories",
     description = "Share manually posted screenshots with Scape Stories.",
     tags = {"screenshot", "friends", "stories"},
