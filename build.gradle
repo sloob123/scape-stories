@@ -14,7 +14,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 group = 'com.scapestories'
-version = '0.4.0'
+version = '0.4.3'
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(11)
