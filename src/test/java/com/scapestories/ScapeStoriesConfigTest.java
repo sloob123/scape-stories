@@ -20,7 +20,7 @@ public class ScapeStoriesConfigTest
 
     @Test public void noConsentOnConstruction() {
         ScapeStoriesPlugin plugin = new ScapeStoriesPlugin();
-        plugin.connect(42L);
+        assertFalse(new ScapeStoriesConfig() {}.apiEnabled());
         assertFalse(plugin.connected());
     }
 

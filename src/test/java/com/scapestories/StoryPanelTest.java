@@ -45,6 +45,32 @@ public class StoryPanelTest
         return null;
     }
 
+    @Test public void reportRequiresExplicitReasonAndCancelResetsIt() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StoryState store = new StoryState(Clock.systemUTC());
+            StoryPanel panel = new StoryPanel(new ScapeStoriesPlugin(store));
+            try {
+                StoryState.Demo item = new StoryState.Demo(9, "alpha",
+                    store.save(9, StoryImages.icon(), "hello", Duration.ofHours(1)), true);
+                JButton send = button(panel, "Send report");
+                assertFalse(effectivelyVisible(send));
+                panel.openReport(item);
+                JComboBox<?> reason = (JComboBox<?>) byName(panel, "Report reason");
+                assertEquals(3, reason.getItemCount());
+                assertEquals(-1, reason.getSelectedIndex());
+                assertFalse(send.isEnabled());
+                reason.setSelectedIndex(2);
+                assertEquals("Illicit material", reason.getSelectedItem().toString());
+                assertTrue(send.isEnabled());
+                button(panel,"Cancel report").doClick(0);
+                assertFalse(effectivelyVisible(send));
+                panel.openReport(item);
+                assertEquals(-1, reason.getSelectedIndex());
+                assertFalse(send.isEnabled());
+            } finally { panel.closePanel(); }
+        });
+    }
+
     @Test public void expirationDropdownHasExactlyThreePresets()
     {
         StoryPanel.Expiration[] presets = StoryPanel.Expiration.values();

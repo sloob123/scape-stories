@@ -5,6 +5,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PairPrivacyTest {
+    @Test public void noKeysOrRequestsWhenDisabled() {
+        PairLink link = new PairLink(new okhttp3.OkHttpClient(), () -> {
+            throw new AssertionError("Unexpected key access");
+        }, () -> false);
+        link.bindProfile(10);
+        assertEquals("API off", assertThrows(java.io.IOException.class, () -> link.join("alpha")).getMessage());
+        PairLink.Snapshot off = new PairLink.Snapshot("alpha", StoryState.Privacy.OFF, List.of());
+        assertEquals("Sharing disabled", assertThrows(java.io.IOException.class,
+            () -> link.post(off, StoryImages.icon(), "private", 1)).getMessage());
+    }
+
     @Test public void onlyMeDropsGrantAndPeer() {
         PairLink.Snapshot owner = new PairLink.Snapshot("alpha","opaque", StoryState.Privacy.FRIENDS,true);
         assertEquals("opaque",owner.access().get("grant").getAsString());

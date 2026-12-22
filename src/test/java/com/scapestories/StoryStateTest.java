@@ -22,6 +22,22 @@ public class StoryStateTest
     private StoryState.Story save(long profile, String caption, long seconds) {
         return store.save(profile,image,caption,Duration.ofSeconds(seconds));
     }
+    @Test public void localStorySurvivesSyncUntilExpiry() {
+        StoryState.Story shared = save(1,"shared",90);
+        StoryState.Story local = save(1,"private",30);
+        store.syncOwn(1, null);
+        store.syncOwn(1, shared);
+        assertSame(local, store.get(1));
+        assertNull(store.get(2));
+        clock.advance(30);
+        store.syncOwn(1, shared);
+        assertSame(shared, store.get(1));
+        assertFalse(store.isLocal(1));
+        save(1,"private",10);
+        store.setOwn(1, shared);
+        assertFalse(store.isLocal(1));
+    }
+
     @Test public void oneStoryReplacementOnly()
     {
         StoryState.Story before = save(1,"first",20), after=save(1,"second",10);
