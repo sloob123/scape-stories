@@ -1,26 +1,51 @@
 # Scape Stories
 
-A RuneLite plugin for sharing a screenshot and a short caption from the Friends List. **Development preview for Windows.** This build is under Plugin Hub review and has not been approved yet. The service is experimental. Do not post sensitive content.
+Share a screenshot and a short caption with your friends, right from the Friends List. Stories disappear after 1, 6 or 24 hours.
 
 ## Getting started
 
-1. Enable Scape Stories. Online access defaults to off. Read the warning in RuneLite settings and enable **Connect to Scape Stories API** for this profile to share and view online stories. Restart to switch characters.
-2. Choose **Add a story** or press **Ctrl+Shift+S**. Pick the game viewport, full game frame or a manual crop. The editor masks the native chatbox and split private messages. Check for floating text, names, custom overlays and other private details.
-3. Review the audience, add up to 120 characters and choose 1, 6 or 24 hours. **Post story** replaces your current post. Capturing alone does not upload it.
-4. Hover over a camera beside a friend for a preview or right-click for a larger view. Click outside to close. Right-click a friend with a story, choose **Report story**, select a reason and click **Send report**. Reports remain available until expiry, replacement or deletion. Use **My story** to review or delete your post.
+1. Open the Scape Stories settings in RuneLite and turn on **Connect to Scape Stories API**. It is off by default. Read the warning first: it explains what is sent and kept.
+2. Your friends need the plugin too, with the same setting turned on.
 
-| Game Private setting | Default audience | With Allow public stories enabled |
+To use another character, restart RuneLite.
+
+## Post a story
+
+1. Click **Add a story** in the sidebar, or press **Ctrl+Shift+S**. You can change the shortcut in the settings.
+2. Choose the game viewport, the full game frame or your own crop.
+3. Check the picture. The chatbox, split private messages and open friends list are blacked out, but names, floating text and overlays can still show.
+4. Add a caption if you want, up to 120 characters, and choose how long the story lasts.
+5. Check who can see it, then click **Post story**. Nothing is uploaded before this.
+
+You can have one story at a time. A new post replaces the old one.
+
+## View stories
+
+- **Preview:** hold the mouse over the camera beside a friend's name.
+- **Larger view:** right-click the friend and choose **View story**. Click anywhere in the game to close it.
+- **Your own story:** use **My story** in the sidebar to view or delete it.
+- **Report:** right-click the friend, choose **Report story**, pick a reason and click **Send report**.
+
+## Who can see your story
+
+| Game Private setting | Normally | With "Allow public stories" on |
 | --- | --- | --- |
-| Off | Save locally | Save locally |
-| Unreadable | Posting disabled | Posting disabled |
-| Friends | Registered friends | Registered friends |
-| On | Registered friends | All signed-in service users |
+| On | Friends who use Scape Stories | Everyone signed in to Scape Stories |
+| Friends | Friends who use Scape Stories | Friends who use Scape Stories |
+| Off | Only you, not uploaded | Only you, not uploaded |
 
-With Private Off, new images and captions stay in memory until expiry, logout or plugin shutdown. On successful sync, an existing upload becomes hidden from other players until expiry, replacement or deletion, even if you later enable sharing. Offline changes cannot hide a server post. Delete a shared post before disconnecting to remove it immediately.
+If the plugin cannot read your Private setting, posting is disabled.
 
-Uploads including replacements are limited to five attempts per account and twenty per IP in ten minutes. A further IP attempt blocks uploads for fifteen minutes. Viewing, deletion and reports have separate limits.
+- "Friends" means the names on your list when you post.
+- Switching Private to Off while connected hides a story you already posted. It stays hidden, even if you change the setting back. Post again to share it.
+- Logging out or turning off the plugin does **not** delete your story. Delete it first, while connected.
 
-Friends-only refers to registered names on your list when you post. Character ownership is **unverified**. Never rely on a story to verify someone’s identity. Other users can share inappropriate or misleading images. Changes take effect on successful server updates. Loosening settings does not expand an existing restricted post. Logging out or disabling the plugin does not delete a post. Delete it first and check that deletion succeeded.
+## Good to know
+
+- Names are **not verified**. Do not use a story as proof of who someone is.
+- Pictures come from other players and may be misleading or inappropriate. Report them, or remove the sender from your friends list.
+- Anyone who sees your story can save a copy. Do not post anything sensitive.
+- You can post up to five times in ten minutes.
 
 ## Your data
 
@@ -31,10 +56,8 @@ Friends-only refers to registered names on your list when you post. Character ow
 
 Traffic passes through Cloudflare. See [privacy](PRIVACY.md) for full details.
 
-## Development
-
-Use JDK 11 and Gradle 8.10. Run `gradle clean test jar` to build and `gradle runIsolated` for a developer client with a separate test home. Online mode uses the real service. A new test home creates different credentials and cannot automatically reclaim an existing name. Keep your original credential files private.
-
 ## Help
 
-Use [Issues](https://github.com/sloob123/scape-stories/issues) for reproducible bugs with redacted details. See [privacy](PRIVACY.md) and [reporting](SECURITY.md) before sharing information. Independent community project. No affiliation with Jagex or RuneLite.
+Report bugs on the [Issues page](https://github.com/sloob123/scape-stories/issues), with names and private details removed. See [reporting](SECURITY.md) for security problems and unwanted content.
+
+Scape Stories is an independent community project. It is not affiliated with Jagex or RuneLite.
