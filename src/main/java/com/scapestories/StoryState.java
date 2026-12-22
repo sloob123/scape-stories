@@ -132,7 +132,7 @@ final class StoryState
             throw new IllegalArgumentException("Story image is too large.");
         prune();
         if (!own.containsKey(profile) && own.size() >= MAX_PROFILES)
-            throw new IllegalStateException("Local prototype has reached its eight-character memory limit.");
+            throw new IllegalStateException("Local stories are limited to eight characters.");
         Story result = new Story(image, caption, now, expiry);
         own.put(profile, result);
         localOnly.add(profile);

@@ -10,7 +10,7 @@ public class PairCredentialTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void pluginHasStableCredentialDirectory() {
-        assertEquals("scapestories", ScapeStoriesPlugin.class
+        assertEquals("scape-stories", ScapeStoriesPlugin.class
             .getAnnotation(net.runelite.client.plugins.PluginDescriptor.class).internalName());
     }
 

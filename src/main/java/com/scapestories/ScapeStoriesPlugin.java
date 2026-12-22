@@ -279,7 +279,7 @@ public final class ScapeStoriesPlugin extends Plugin
             if (!active || lifecycle.get() != life) return;
             panel = new StoryPanel(this);
             navigation = NavigationButton.builder()
-                .tooltip("Scape Stories — local prototype")
+                .tooltip("Scape Stories")
                 .icon(StoryImages.icon()).priority(7).panel(panel).build();
             clientToolbar.addNavigation(navigation);
             panel.setContext(context);

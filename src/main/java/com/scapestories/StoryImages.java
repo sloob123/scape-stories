@@ -16,7 +16,7 @@ final class StoryImages
         Objects.requireNonNull(source, "frame");
         int w = source.getWidth(null), h = source.getHeight(null);
         if (w <= 0 || h <= 0 || (long) w * h > MAX_CAPTURE_PIXELS)
-            throw new IllegalArgumentException("Invalid or oversized frame (prototype limit: 16 MP).");
+            throw new IllegalArgumentException("Invalid or oversized frame (limit: 16 MP).");
         BufferedImage copy = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = copy.createGraphics();
         try {
